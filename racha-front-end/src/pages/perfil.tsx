@@ -103,7 +103,7 @@ function Perfil() {
 
           <div hidden={panel !== "profile"}>
             <ProfilePanel
-              key={`${user?.id ?? "guest"}-${perfil?.id ?? "init"}`}
+              key={user?.id ?? "guest"}
               user={user}
               perfil={perfil}
               chavePix={perfil?.chavesPix?.[0]}
@@ -173,6 +173,12 @@ function ProfilePanel({
       : emptyProfile;
   const [saved, setSaved] = useState<ProfileForm>(base);
   const [form, setForm] = useState<ProfileForm>(base);
+  const [perfilSincronizadoId, setPerfilSincronizadoId] = useState<string | null>(perfil?.id ?? null);
+  if (perfil && perfil.id !== perfilSincronizadoId) {
+    setPerfilSincronizadoId(perfil.id);
+    setSaved(base);
+    setForm(base);
+  }
   const [salvando, setSalvando] = useState(false);
   const [message, setMessage] = useState("");
   const pixKey = chavePix ? formatarChavePix(chavePix.tipoChave, chavePix.chave) : "";
