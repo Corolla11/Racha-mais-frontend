@@ -40,18 +40,18 @@ function App() {
       <AuthProvider>
         <Suspense fallback={routeFallback}>
           <Routes>
-            <Route path="/apresentacao" element={<Home />} />
+            <Route path="/apresentacao" element={<Navigate to="/" replace />} />
+            <Route path="/home" element={<Navigate to="/" replace />} />
             <Route path="/convite/:token" element={<Convite />} />
             <Route path="/redefinir-senha" element={<RedefinirSenha />} />
             <Route path="/verificar-email" element={<VerificarEmail />} />
             <Route element={<PublicOnlyRoute />}>
-              <Route path="/" element={<Login />} />
+              <Route path="/" element={<Home />} />
               <Route path="/login" element={<Login />} />
               <Route path="/cadastro" element={<Cadastro />} />
               <Route path="/esqueceu-senha" element={<EsqueceuSenha />} />
             </Route>
             <Route element={<ProtectedRoute />}>
-              <Route path="/home" element={<Home />} />
               <Route path="/perfil" element={<Perfil />} />
               <Route path="/grupo" element={<Navigate to="/meus-grupos" replace />} />
               <Route path="/grupo/:idGrupo" element={<Grupo />} />

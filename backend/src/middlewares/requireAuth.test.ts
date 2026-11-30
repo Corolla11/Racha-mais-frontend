@@ -5,7 +5,6 @@ import type { NextFunction, Request, Response } from "express";
 process.env.DATABASE_URL ??= "postgresql://localhost:5432/racha_test";
 
 const { auth } = await import("../lib/auth.js");
-const { prisma } = await import("../lib/prisma.js");
 const { requireAuth } = await import("./requireAuth.js");
 
 function mockProp(obj: object, prop: string, value: unknown) {
@@ -13,7 +12,6 @@ function mockProp(obj: object, prop: string, value: unknown) {
 }
 
 const origGetSession = auth.api.getSession;
-const origUser = { ...prisma.user };
 
 function criarRes() {
   const res = {
@@ -35,7 +33,6 @@ function criarRes() {
 describe("requireAuth", () => {
   afterEach(() => {
     mockProp(auth.api, "getSession", origGetSession);
-    Object.assign(prisma.user, origUser);
   });
 
   it("retorna 401 quando não há sessão", async () => {
@@ -54,11 +51,8 @@ describe("requireAuth", () => {
 
   it("retorna 401 quando usuário está desativado (deletedAt !== null)", async () => {
     mockProp(auth.api, "getSession", async () => ({
-      user: { id: "u1", email: "ana@racha.test" },
+      user: { id: "u1", email: "ana@racha.test", deletedAt: new Date() },
       session: { id: "s1" },
-    }));
-    mockProp(prisma.user, "findUnique", async () => ({
-      deletedAt: new Date(),
     }));
     const req = { headers: {} } as Request;
     const res = criarRes();
@@ -75,10 +69,9 @@ describe("requireAuth", () => {
 
   it("chama next() e popula res.locals quando usuário está ativo", async () => {
     mockProp(auth.api, "getSession", async () => ({
-      user: { id: "u1", email: "ana@racha.test" },
+      user: { id: "u1", email: "ana@racha.test", deletedAt: null },
       session: { id: "s1" },
     }));
-    mockProp(prisma.user, "findUnique", async () => ({ deletedAt: null }));
     const req = { headers: {} } as Request;
     const res = criarRes();
     let nextCalled = false;
@@ -88,6 +81,10 @@ describe("requireAuth", () => {
     }) as NextFunction);
 
     assert.equal(nextCalled, true);
-    assert.deepEqual(res.locals.user, { id: "u1", email: "ana@racha.test" });
+    assert.deepEqual(res.locals.user, {
+      id: "u1",
+      email: "ana@racha.test",
+      deletedAt: null,
+    });
   });
 });

@@ -1,43 +1,43 @@
 import { AppError } from "../../errors/AppError.js";
-import { Funcao } from "../../generated/prisma/enums.js";
+import { Funcao, StatusAndamento } from "../../generated/prisma/enums.js";
+import { exigirAcessoGrupo } from "../../lib/grupo-helpers.js";
+import { comTransacao, prisma } from "../../lib/prisma.js";
 import {
-  exigirDono,
-  exigirDonoNaTransacao,
-  exigirGrupoAberto,
-  exigirMembro,
-  transacionarGrupo,
-} from "../../lib/grupo-helpers.js";
-import { prisma } from "../../lib/prisma.js";
-
-function validarNome(nome: unknown): string {
-  if (typeof nome !== "string" || nome.trim().length === 0) {
-    throw new AppError(400, "O nome do grupo é obrigatório");
-  }
-  if (nome.trim().length > 100) {
-    throw new AppError(
-      400,
-      "O nome do grupo deve ter no máximo 100 caracteres",
-    );
-  }
-  return nome.trim();
-}
-
-function validarDescricao(descricao: unknown): string | undefined {
-  if (descricao === undefined) return undefined;
-  if (typeof descricao !== "string") {
-    throw new AppError(400, "A descrição deve ser um texto");
-  }
-  return descricao.trim();
-}
+  LIMITE_GRUPOS_GRATIS,
+  LIMITE_GRUPOS_PRO,
+  usuarioEhPro,
+} from "../assinaturas/assinatura.service.js";
 
 export const grupoService = {
-  criar(idUser: string, dados: { nome?: unknown; descricao?: unknown }) {
-    return prisma.grupo.create({
-      data: {
-        nome: validarNome(dados.nome),
-        descricao: validarDescricao(dados.descricao) ?? "",
-        membros: { create: { idUser, funcao: Funcao.dono } },
-      },
+  criar(idUser: string, dados: { nome: string; descricao?: string }) {
+    const nome = dados.nome;
+    const descricao = dados.descricao ?? "";
+
+    return comTransacao(async (tx) => {
+      const isPro = await usuarioEhPro(tx, idUser);
+      const limite = isPro ? LIMITE_GRUPOS_PRO : LIMITE_GRUPOS_GRATIS;
+      const gruposAtivos = await tx.grupo.count({
+        where: {
+          encerradoEm: null,
+          membros: { some: { idUser, funcao: Funcao.dono } },
+        },
+      });
+      if (gruposAtivos >= limite) {
+        throw new AppError(
+          409,
+          isPro
+            ? "Você atingiu o limite de 5 grupos ativos do plano Pro"
+            : "Você atingiu o limite de 2 grupos ativos do plano Grátis. Assine o plano Pro para criar até 5 grupos",
+        );
+      }
+
+      return tx.grupo.create({
+        data: {
+          nome,
+          descricao,
+          membros: { create: { idUser, funcao: Funcao.dono } },
+        },
+      });
     });
   },
 
@@ -49,7 +49,7 @@ export const grupoService = {
   },
 
   async obter(idUser: string, idGrupo: string) {
-    await exigirMembro(idUser, idGrupo);
+    await exigirAcessoGrupo(idGrupo, { idUser });
     return prisma.grupo.findUnique({
       where: { id: idGrupo },
       include: {
@@ -63,31 +63,45 @@ export const grupoService = {
   async atualizar(
     idUser: string,
     idGrupo: string,
-    dados: { nome?: unknown; descricao?: unknown },
+    dados: { nome?: string; descricao?: string },
   ) {
-    await exigirDono(idUser, idGrupo);
-
-    const alteracoes: { nome?: string; descricao?: string } = {};
-    if (dados.nome !== undefined) alteracoes.nome = validarNome(dados.nome);
-    const descricao = validarDescricao(dados.descricao);
-    if (descricao !== undefined) alteracoes.descricao = descricao;
-
-    if (Object.keys(alteracoes).length === 0) {
-      throw new AppError(400, "Informe nome ou descrição para atualizar");
-    }
-
-    await exigirGrupoAberto(prisma, idGrupo);
-    return prisma.grupo.update({ where: { id: idGrupo }, data: alteracoes });
+    return comTransacao(async (tx) => {
+      await exigirAcessoGrupo(idGrupo, { idUser, dono: true, aberto: true, db: tx });
+      return tx.grupo.update({ where: { id: idGrupo }, data: dados });
+    });
   },
 
   async encerrar(idUser: string, idGrupo: string) {
-    await exigirDono(idUser, idGrupo);
-    return transacionarGrupo(idGrupo, async (tx) => {
-      await exigirDonoNaTransacao(tx, idUser, idGrupo);
+    return comTransacao(async (tx) => {
+      await exigirAcessoGrupo(idGrupo, { idUser, dono: true, db: tx });
       const atual = await tx.grupo.findUniqueOrThrow({
         where: { id: idGrupo },
       });
       if (atual.encerradoEm !== null) return atual;
+      const [tarefasAbertas, partesPendentes] = await Promise.all([
+        tx.tarefa.count({
+          where: {
+            idGrupo,
+            statusAndamento: {
+              notIn: [StatusAndamento.FINALIZADA, StatusAndamento.CANCELADA],
+            },
+          },
+        }),
+        tx.parte.count({
+          where: {
+            tarefa: { idGrupo },
+            status: {
+              notIn: [StatusAndamento.FINALIZADA, StatusAndamento.CANCELADA],
+            },
+          },
+        }),
+      ]);
+      if (tarefasAbertas > 0 || partesPendentes > 0) {
+        throw new AppError(
+          409,
+          "Conclua todas as tarefas e confirme todos os pagamentos pendentes antes de encerrar o grupo",
+        );
+      }
       return tx.grupo.update({
         where: { id: idGrupo },
         data: { encerradoEm: new Date() },
@@ -96,21 +110,8 @@ export const grupoService = {
   },
 
   async excluir(idUser: string, idGrupo: string) {
-    await exigirDono(idUser, idGrupo);
-    await transacionarGrupo(idGrupo, async (tx) => {
-      await exigirDonoNaTransacao(tx, idUser, idGrupo);
-      const assinaturaAtivaOuPendente = await tx.assinaturaPro.count({
-        where: {
-          idGrupo,
-          status: { in: ["ATIVA", "PENDENTE"] },
-        },
-      });
-      if (assinaturaAtivaOuPendente > 0) {
-        throw new AppError(
-          409,
-          "Cancele o checkout ou a assinatura Pro antes de excluir o grupo",
-        );
-      }
+    await comTransacao(async (tx) => {
+      await exigirAcessoGrupo(idGrupo, { idUser, dono: true, db: tx });
       const [partesCount, tarefasComValorCount] = await Promise.all([
         tx.parte.count({ where: { tarefa: { idGrupo } } }),
         tx.tarefa.count({ where: { idGrupo, valorTotal: { gt: 0 } } }),

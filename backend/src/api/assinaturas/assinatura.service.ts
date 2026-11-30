@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
+import type { Prisma } from "../../generated/prisma/client.js";
 import {
   CicloPlano,
   Funcao,
@@ -7,13 +8,54 @@ import {
 } from "../../generated/prisma/enums.js";
 import { AppError } from "../../errors/AppError.js";
 import { postAbacatePay } from "../../lib/abacatePay.js";
-import {
-  exigirDono,
-  exigirDonoNaTransacao,
-  exigirMembro,
-  transacionarGrupo,
-} from "../../lib/grupo-helpers.js";
-import { prisma } from "../../lib/prisma.js";
+import { comTransacao, prisma } from "../../lib/prisma.js";
+
+export const LIMITE_GRUPOS_GRATIS = 2;
+export const LIMITE_GRUPOS_PRO = 5;
+export const LIMITE_MEMBROS_GRATIS = 10;
+export const LIMITE_MEMBROS_PRO = 15;
+
+export async function usuarioEhPro(
+  db: Pick<Prisma.TransactionClient, "assinaturaPro">,
+  idUser: string,
+): Promise<boolean> {
+  const assinatura = await db.assinaturaPro.findUnique({
+    where: { idUser },
+    select: { status: true },
+  });
+  return assinatura?.status === StatusAssinaturaPro.ATIVA;
+}
+
+export async function grupoTemDonoPro(
+  db: Pick<Prisma.TransactionClient, "membro">,
+  idGrupo: string,
+): Promise<boolean> {
+  const donosPro = await db.membro.count({
+    where: {
+      idGrupo,
+      funcao: Funcao.dono,
+      user: { assinaturaPro: { status: StatusAssinaturaPro.ATIVA } },
+    },
+  });
+  return donosPro > 0;
+}
+
+export async function exigirVagaMembroNoGrupo(
+  db: Pick<Prisma.TransactionClient, "membro">,
+  idGrupo: string,
+): Promise<void> {
+  const totalMembros = await db.membro.count({ where: { idGrupo } });
+  const temDonoPro = await grupoTemDonoPro(db, idGrupo);
+  const limite = temDonoPro ? LIMITE_MEMBROS_PRO : LIMITE_MEMBROS_GRATIS;
+  if (totalMembros >= limite) {
+    throw new AppError(
+      409,
+      temDonoPro
+        ? "Este grupo atingiu o limite de 15 membros do plano Pro"
+        : "Este grupo atingiu o limite de 10 membros do plano Grátis. Um dono com plano Pro amplia o limite para até 15 membros",
+    );
+  }
+}
 
 const VALOR_MENSAL_CENTAVOS = 490;
 const VALOR_ANUAL_CENTAVOS = 4990;
@@ -90,8 +132,6 @@ function iguaisEmTempoConstante(a: string, b: string): boolean {
   return bufferA.length === bufferB.length && timingSafeEqual(bufferA, bufferB);
 }
 
-const MSG_SOMENTE_DONO = "Apenas o dono do grupo pode gerenciar o plano Pro";
-
 export function verificarAssinaturaWebhook(
   corpo: Buffer,
   assinatura: string | undefined,
@@ -108,6 +148,12 @@ export function verificarSecretWebhook(secret: string | undefined): boolean {
   return Boolean(esperado && secret && iguaisEmTempoConstante(esperado, secret));
 }
 
+const BENEFICIOS_PRO = [
+  "Até 5 grupos ativos simultâneos (+3 grupos)",
+  "Até 15 membros por grupo (+5 membros)",
+  "Benefícios aplicados a todos os grupos em que você é dono",
+];
+
 export const assinaturaService = {
   listarPlanos() {
     return [
@@ -117,7 +163,7 @@ export const assinaturaService = {
         ciclo: "mensal",
         valorCentavos: VALOR_MENSAL_CENTAVOS,
         moeda: "BRL",
-        beneficios: [],
+        beneficios: BENEFICIOS_PRO,
       },
       {
         id: "pro-anual",
@@ -125,16 +171,14 @@ export const assinaturaService = {
         ciclo: "anual",
         valorCentavos: VALOR_ANUAL_CENTAVOS,
         moeda: "BRL",
-        beneficios: [],
+        beneficios: BENEFICIOS_PRO,
       },
     ];
   },
 
-  async obterDoGrupo(idUser: string, idGrupo: string) {
-    const membro = await exigirMembro(idUser, idGrupo);
-
+  async obterDoUsuario(idUser: string) {
     const assinatura = await prisma.assinaturaPro.findUnique({
-      where: { idGrupo },
+      where: { idUser },
       select: {
         ciclo: true,
         status: true,
@@ -145,32 +189,30 @@ export const assinaturaService = {
       },
     });
 
+    const isPro = assinatura?.status === StatusAssinaturaPro.ATIVA;
+
     return {
-      isPro: assinatura?.status === StatusAssinaturaPro.ATIVA,
-      assinatura: assinatura
-        ? {
-            ...assinatura,
-            checkoutUrl:
-              membro.funcao === Funcao.dono ? assinatura.checkoutUrl : null,
-          }
-        : null,
+      isPro,
+      limites: {
+        maxGruposAtivos: isPro ? LIMITE_GRUPOS_PRO : LIMITE_GRUPOS_GRATIS,
+        maxMembrosPorGrupo: isPro ? LIMITE_MEMBROS_PRO : LIMITE_MEMBROS_GRATIS,
+      },
+      assinatura: assinatura ?? null,
     };
   },
 
-  async criarCheckout(idUser: string, idGrupo: string, ciclo: Ciclo) {
-    await exigirDono(idUser, idGrupo, MSG_SOMENTE_DONO);
+  async criarCheckout(idUser: string, ciclo: Ciclo) {
     const productId = produtoDoCiclo(ciclo);
     const returnUrl = urlDeCheckout("ABACATEPAY_RETURN_URL");
     const completionUrl = urlDeCheckout("ABACATEPAY_COMPLETION_URL");
 
-    const reserva = await transacionarGrupo(idGrupo, async (tx) => {
-      await exigirDonoNaTransacao(tx, idUser, idGrupo, MSG_SOMENTE_DONO);
+    const reserva = await comTransacao(async (tx) => {
       const existente = await tx.assinaturaPro.findUnique({
-        where: { idGrupo },
+        where: { idUser },
       });
 
       if (existente?.status === StatusAssinaturaPro.ATIVA) {
-        throw new AppError(409, "Este grupo já possui uma assinatura Pro ativa");
+        throw new AppError(409, "Você já possui uma assinatura Pro ativa");
       }
       if (existente?.status === StatusAssinaturaPro.PENDENTE) {
         if (existente.ciclo === definirCiclo(ciclo) && existente.checkoutUrl) {
@@ -187,15 +229,14 @@ export const assinaturaService = {
         }
         throw new AppError(
           409,
-          "Já existe um checkout Pro pendente para este grupo",
+          "Já existe um checkout Pro pendente para sua conta",
         );
       }
 
       const assinatura = existente
         ? await tx.assinaturaPro.update({
-            where: { idGrupo },
+            where: { idUser },
             data: {
-              idUser,
               ciclo: definirCiclo(ciclo),
               status: StatusAssinaturaPro.PENDENTE,
               valorCentavos: valorDoCiclo(ciclo),
@@ -206,7 +247,6 @@ export const assinaturaService = {
           })
         : await tx.assinaturaPro.create({
             data: {
-              idGrupo,
               idUser,
               ciclo: definirCiclo(ciclo),
               status: StatusAssinaturaPro.PENDENTE,
@@ -245,16 +285,37 @@ export const assinaturaService = {
         );
       }
 
-      const atualizada = await prisma.assinaturaPro.update({
-        where: { idGrupo },
-        data: {
-          providerCheckoutId: checkout.id,
-          checkoutUrl: checkout.url,
-        },
+      const atualizada = await comTransacao(async (tx) => {
+        const resultado = await tx.assinaturaPro.updateMany({
+          where: { idUser, status: StatusAssinaturaPro.PENDENTE },
+          data: {
+            providerCheckoutId: checkout.id,
+            checkoutUrl: checkout.url,
+          },
+        });
+        const atual = await tx.assinaturaPro.findUnique({
+          where: { idUser },
+          select: {
+            status: true,
+            ciclo: true,
+            valorCentavos: true,
+            checkoutUrl: true,
+          },
+        });
+        if (!atual) {
+          throw new AppError(409, "Assinatura não encontrada após criar checkout");
+        }
+        if (resultado.count === 0 && atual.status !== StatusAssinaturaPro.ATIVA) {
+          throw new AppError(
+            409,
+            "O status da assinatura mudou durante a criação do checkout",
+          );
+        }
+        return atual;
       });
 
       return {
-        checkoutUrl: checkout.url,
+        checkoutUrl: atualizada.checkoutUrl ?? checkout.url,
         status: atualizada.status,
         ciclo: atualizada.ciclo,
         valorCentavos: atualizada.valorCentavos,
@@ -262,18 +323,17 @@ export const assinaturaService = {
       };
     } catch (error) {
       await prisma.assinaturaPro.updateMany({
-        where: { idGrupo, status: StatusAssinaturaPro.PENDENTE },
+        where: { idUser, status: StatusAssinaturaPro.PENDENTE },
         data: { status: StatusAssinaturaPro.FALHOU },
       });
       throw error;
     }
   },
 
-  async cancelarDoGrupo(idUser: string, idGrupo: string) {
-    const acao = await transacionarGrupo(idGrupo, async (tx) => {
-      await exigirDonoNaTransacao(tx, idUser, idGrupo, MSG_SOMENTE_DONO);
+  async cancelarDoUsuario(idUser: string) {
+    const acao = await comTransacao(async (tx) => {
       const assinatura = await tx.assinaturaPro.findUnique({
-        where: { idGrupo },
+        where: { idUser },
       });
       if (!assinatura) {
         throw new AppError(409, "Não há assinatura Pro ativa para cancelar");
@@ -282,6 +342,12 @@ export const assinaturaService = {
         return { jaCancelada: true as const };
       }
       if (assinatura.status === StatusAssinaturaPro.PENDENTE) {
+        if (!assinatura.providerCheckoutId) {
+          throw new AppError(
+            409,
+            "O checkout Pro ainda está sendo processado. Tente novamente em instantes",
+          );
+        }
         return {
           jaCancelada: false as const,
           tipo: "checkout" as const,
@@ -319,13 +385,37 @@ export const assinaturaService = {
       );
     }
 
-    return transacionarGrupo(idGrupo, async (tx) => {
-      await exigirDonoNaTransacao(tx, idUser, idGrupo, MSG_SOMENTE_DONO);
-      return tx.assinaturaPro.update({
-        where: { idGrupo },
+    return comTransacao(async (tx) => {
+      const where =
+        acao.tipo === "checkout"
+          ? {
+              idUser,
+              status: StatusAssinaturaPro.PENDENTE,
+              providerCheckoutId: acao.providerId,
+            }
+          : {
+              idUser,
+              status: StatusAssinaturaPro.ATIVA,
+              providerSubscriptionId: acao.providerId,
+            };
+      const atualizado = await tx.assinaturaPro.updateMany({
+        where,
         data: { status: StatusAssinaturaPro.CANCELADA },
-        select: { status: true },
       });
+      if (atualizado.count === 0) {
+        const atual = await tx.assinaturaPro.findUnique({
+          where: { idUser },
+          select: { status: true },
+        });
+        if (atual?.status === StatusAssinaturaPro.CANCELADA) {
+          return { status: StatusAssinaturaPro.CANCELADA };
+        }
+        throw new AppError(
+          409,
+          "O status da assinatura mudou durante o cancelamento. Atualize a página e tente novamente",
+        );
+      }
+      return { status: StatusAssinaturaPro.CANCELADA };
     });
   },
 
@@ -396,8 +486,3 @@ export const assinaturaService = {
     });
   },
 };
-
-export function validarCicloPlano(valor: unknown): Ciclo | null {
-  if (valor === "mensal" || valor === "anual") return valor;
-  return null;
-}

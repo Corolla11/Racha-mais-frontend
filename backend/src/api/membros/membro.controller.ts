@@ -6,7 +6,7 @@ import { membroService } from "./membro.service.js";
 const adicionarMembroSchema = z
   .object({
     idUser: z.string("idUser deve ser um texto válido").trim().min(1, "idUser deve ser um texto válido").optional(),
-    email: z.string("email deve ser um texto válido").trim().min(1, "email deve ser um texto válido").optional(),
+    email: z.string("email deve ser um texto válido").trim().toLowerCase().min(1, "email deve ser um texto válido").optional(),
   })
   .refine(
     (d) => (d.idUser !== undefined) !== (d.email !== undefined),

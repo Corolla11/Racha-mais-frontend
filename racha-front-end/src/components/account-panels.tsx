@@ -444,7 +444,7 @@ export default function AccountPanels({ panel }: { panel: "pix" | "security" }) 
         <div className="flex items-center justify-between gap-space-sm">
           <div>
             <h2 className="font-headline-sm text-headline-sm text-on-surface flex items-center gap-space-xs"><Icon name="credit_card" size={22} className="text-primary"/><span>Formas de Pagamento para Assinatura</span></h2>
-            <p className="font-body-sm text-body-sm text-on-surface-variant">Os pagamentos do Plano Pro por grupo são processados diretamente no checkout seguro.</p>
+            <p className="font-body-sm text-body-sm text-on-surface-variant">Os pagamentos da sua assinatura do Plano Pro são processados diretamente no checkout seguro.</p>
           </div>
         </div>
         <div className="bg-surface-container-lowest rounded-xl p-space-md md:p-space-lg shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-space-md">

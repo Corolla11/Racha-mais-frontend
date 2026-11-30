@@ -120,9 +120,6 @@ export const chavePixService = {
     idChave: string,
     dados: Partial<CriarChavePixDados>,
   ) {
-    if (dados.tipoChave === undefined && dados.chave === undefined) {
-      throw new AppError(400, "Informe tipoChave ou chave para atualizar");
-    }
     const atual = await prisma.chavePix.findFirstOrThrow({
       where: { id: idChave, idUser },
     });

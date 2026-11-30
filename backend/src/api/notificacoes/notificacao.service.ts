@@ -1,10 +1,45 @@
 import { AppError } from "../../errors/AppError.js";
+import type { Prisma } from "../../generated/prisma/client.js";
 import { TipoNotificacao } from "../../generated/prisma/enums.js";
 import { prisma } from "../../lib/prisma.js";
 
 const HORAS_AVISO_PRAZO = 24;
 const HORAS_JANELA_ATRASO = 24;
 const LOCK_ID_LEMBRETES = 84209173;
+const LOTE_LEMBRETES = 500;
+
+export async function notificarCobrancasCriadas(
+  tx: Pick<Prisma.TransactionClient, "user" | "notificacao">,
+  params: {
+    idGrupo: string;
+    idTarefa: string;
+    nomeTarefa: string;
+    partes: { id: string; idUser: string; valor: Prisma.Decimal | string | number }[];
+  },
+) {
+  if (params.partes.length === 0) return;
+  const userIds = [...new Set(params.partes.map((p) => p.idUser))];
+  const destinatarios = await tx.user.findMany({
+    where: { id: { in: userIds }, notificarDespesas: true },
+    select: { id: true },
+  });
+  const habilitados = new Set(destinatarios.map((u) => u.id));
+  const dados = params.partes
+    .filter((p) => habilitados.has(p.idUser))
+    .map((p) => ({
+      idUser: p.idUser,
+      tipo: TipoNotificacao.COBRANCA_CRIADA,
+      titulo: "Nova cobrança",
+      mensagem: `Você recebeu uma cobrança de ${Number(p.valor).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} na tarefa "${params.nomeTarefa}".`,
+      idGrupo: params.idGrupo,
+      idTarefa: params.idTarefa,
+      idParte: p.id,
+      chaveEvento: `cobranca-criada:${p.id}`,
+    }));
+  if (dados.length > 0) {
+    await tx.notificacao.createMany({ data: dados, skipDuplicates: true });
+  }
+}
 
 export type NovaNotificacao = {
   idUser: string;
@@ -133,30 +168,45 @@ export const notificacaoService = {
       const inicioAtrasoRecente = new Date(
         agora.getTime() - HORAS_JANELA_ATRASO * 60 * 60 * 1000,
       );
-      const partes = await tx.parte.findMany({
-        where: {
-          status: { notIn: ["FINALIZADA", "CANCELADA"] },
-          user: { notificarDespesas: true, deletedAt: null },
-          tarefa: {
-            dataFinal: { gt: inicioAtrasoRecente, lte: fimProximoPrazo },
-            statusAndamento: { notIn: ["FINALIZADA", "CANCELADA"] },
-            grupo: { encerradoEm: null },
-          },
-        },
-        select: {
-          id: true,
-          idUser: true,
-          idTarefa: true,
-          tarefa: { select: { idGrupo: true, nome: true, dataFinal: true } },
-        },
-      });
+      let cursorId: string | undefined;
+      let totalCriadas = 0;
 
-      const notificacoes = construirLembretesDePrazo(partes, agora);
-      if (notificacoes.length === 0) return { count: 0 };
-      return tx.notificacao.createMany({
-        data: notificacoes,
-        skipDuplicates: true,
-      });
+      while (true) {
+        const partes = await tx.parte.findMany({
+          where: {
+            status: { notIn: ["FINALIZADA", "CANCELADA"] },
+            user: { notificarDespesas: true, deletedAt: null },
+            tarefa: {
+              dataFinal: { gt: inicioAtrasoRecente, lte: fimProximoPrazo },
+              statusAndamento: { notIn: ["FINALIZADA", "CANCELADA"] },
+              grupo: { encerradoEm: null },
+            },
+          },
+          orderBy: { id: "asc" },
+          take: LOTE_LEMBRETES,
+          ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
+          select: {
+            id: true,
+            idUser: true,
+            idTarefa: true,
+            tarefa: { select: { idGrupo: true, nome: true, dataFinal: true } },
+          },
+        });
+
+        if (partes.length === 0) break;
+
+        const notificacoes = construirLembretesDePrazo(partes, agora);
+        const { count } = await tx.notificacao.createMany({
+          data: notificacoes,
+          skipDuplicates: true,
+        });
+        totalCriadas += count;
+
+        if (partes.length < LOTE_LEMBRETES) break;
+        cursorId = partes[partes.length - 1].id;
+      }
+
+      return { count: totalCriadas };
     });
   },
 };

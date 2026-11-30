@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { AppError } from "../../errors/AppError.js";
 import { Funcao } from "../../generated/prisma/enums.js";
-import { exigirGrupoAberto } from "../../lib/grupo-helpers.js";
+import { exigirAcessoGrupo } from "../../lib/grupo-helpers.js";
 import { prisma } from "../../lib/prisma.js";
 import { criarUrlUploadAssinada } from "../../lib/s3.js";
 
@@ -57,7 +57,7 @@ export const uploadService = {
         throw new AppError(404, "Parte não encontrada");
       }
       if (parte.tarefa.idGrupo) {
-        await exigirGrupoAberto(prisma, parte.tarefa.idGrupo);
+        await exigirAcessoGrupo(parte.tarefa.idGrupo, { aberto: true });
       }
 
       let autorizado =

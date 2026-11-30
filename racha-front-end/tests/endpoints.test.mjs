@@ -15,15 +15,9 @@ test("ENDPOINTS aplica encodeURIComponent em identificadores dinâmicos", () => 
   assert.equal(ENDPOINTS.partes.comprovante("p?2"), "/partes/p%3F2/comprovante");
   assert.equal(ENDPOINTS.uploads.presign, "/uploads/presign");
   assert.equal(ENDPOINTS.chavesPix.byId("c#3"), "/chaves-pix/c%233");
-  assert.equal(ENDPOINTS.assinaturas.doGrupo("g/1"), "/assinaturas/grupos/g%2F1");
-  assert.equal(
-    ENDPOINTS.assinaturas.checkoutPro("g?2"),
-    "/assinaturas/grupos/g%3F2/pro/checkout",
-  );
-  assert.equal(
-    ENDPOINTS.assinaturas.cancelar("g#3"),
-    "/assinaturas/grupos/g%233/cancel",
-  );
+  assert.equal(ENDPOINTS.assinaturas.me, "/assinaturas/me");
+  assert.equal(ENDPOINTS.assinaturas.checkoutPro, "/assinaturas/pro/checkout");
+  assert.equal(ENDPOINTS.assinaturas.cancelar, "/assinaturas/cancel");
   assert.equal(
     ENDPOINTS.grupos.convites("g/1"),
     "/grupos/g%2F1/convites",

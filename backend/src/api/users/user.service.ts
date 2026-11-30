@@ -1,5 +1,6 @@
 import { AppError } from "../../errors/AppError.js";
-import { prisma } from "../../lib/prisma.js";
+import { Funcao, StatusAssinaturaPro } from "../../generated/prisma/enums.js";
+import { comTransacao, prisma } from "../../lib/prisma.js";
 import { criarUrlLeituraAssinada } from "../../lib/s3.js";
 
 export type AtualizarPerfilDados = {
@@ -33,15 +34,6 @@ export const userService = {
 
   async atualizarPerfil(idUser: string, dados: AtualizarPerfilDados) {
     if (
-      dados.name === undefined &&
-      dados.bio === undefined &&
-      dados.cidade === undefined &&
-      dados.telefone === undefined &&
-      dados.image === undefined
-    ) {
-      throw new AppError(400, "Informe ao menos um campo para atualizar");
-    }
-    if (
       dados.image !== undefined &&
       dados.image !== null &&
       !dados.image.startsWith(`avatares/${idUser}/`)
@@ -56,7 +48,44 @@ export const userService = {
   },
 
   async desativarConta(idUser: string) {
-    await prisma.$transaction(async (tx) => {
+    await comTransacao(async (tx) => {
+      const [assinaturaAtiva, grupoOrfao] = await Promise.all([
+        tx.assinaturaPro.findFirst({
+          where: {
+            idUser,
+            status: {
+              in: [StatusAssinaturaPro.ATIVA, StatusAssinaturaPro.PENDENTE],
+            },
+          },
+          select: { id: true },
+        }),
+        tx.grupo.findFirst({
+          where: {
+            encerradoEm: null,
+            membros: {
+              some: { idUser, funcao: Funcao.dono },
+              none: {
+                idUser: { not: idUser },
+                funcao: Funcao.dono,
+                user: { deletedAt: null },
+              },
+            },
+          },
+          select: { id: true },
+        }),
+      ]);
+      if (assinaturaAtiva) {
+        throw new AppError(
+          409,
+          "Cancele sua assinatura Pro antes de desativar a conta",
+        );
+      }
+      if (grupoOrfao) {
+        throw new AppError(
+          409,
+          "Transfira a propriedade ou encerre seus grupos ativos antes de desativar a conta",
+        );
+      }
       await tx.user.update({
         where: { id: idUser },
         data: { deletedAt: new Date() },

@@ -104,6 +104,9 @@ describe("conviteService", () => {
         grupo: { findUnique: async () => ({ encerradoEm: null }) },
         conviteGrupo: { updateMany: async () => ({ count: 1 }) },
         membro: {
+          findUnique: async () => null,
+          count: async ({ where }: { where?: { funcao?: Funcao } }) =>
+            where?.funcao === Funcao.dono ? 0 : 1,
           create: async () => {
             membroCriado = true;
             return {};
@@ -118,13 +121,51 @@ describe("conviteService", () => {
     assert.deepEqual(res, { idGrupo: "g1", nomeGrupo: "Viagem" });
   });
 
-  it("criar bloqueia usuário já membro (409) e remove convite órfão se envio de e-mail falhar", async () => {
-    mockProp(prisma.membro, "findUnique", async ({ where }: { where: { idUser_idGrupo: { idUser: string } } }) =>
-      where.idUser_idGrupo.idUser === "dono"
-        ? { idUser: "dono", idGrupo: "g1", funcao: Funcao.dono }
-        : { idUser: "u2" },
+  it("aceitar rejeita com 409 sem consumir o convite quando o grupo atinge o limite de membros", async () => {
+    mockProp(prisma.conviteGrupo, "findUnique", async () => ({
+      id: "c1",
+      idGrupo: "g1",
+      email: "ana@racha.test",
+      expiresAt: new Date(Date.now() + 60_000),
+      aceitoEm: null,
+      grupo: { nome: "Viagem" },
+    }));
+
+    let conviteConsumido = false;
+    mockProp(prisma, "$transaction", async (cb: (tx: unknown) => Promise<unknown>) =>
+      cb({
+        $executeRaw: async () => 1,
+        grupo: { findUnique: async () => ({ encerradoEm: null }) },
+        membro: {
+          findUnique: async () => null,
+          count: async ({ where }: { where?: { funcao?: Funcao } }) =>
+            where?.funcao === Funcao.dono ? 0 : 10,
+        },
+        conviteGrupo: {
+          updateMany: async () => {
+            conviteConsumido = true;
+            return { count: 1 };
+          },
+        },
+      }),
     );
-    mockProp(prisma.grupo, "findUnique", async () => ({ encerradoEm: null }));
+
+    await assert.rejects(
+      () => conviteService.aceitar("u1", "ana@racha.test", "tok-1"),
+      (e: unknown) => e instanceof AppError && e.statusCode === 409,
+    );
+    assert.equal(conviteConsumido, false);
+  });
+
+  it("criar bloqueia usuário já membro (409) e remove convite órfão se envio de e-mail falhar", async () => {
+    const grupoDono = {
+      id: "g1",
+      nome: "Viagem",
+      encerradoEm: null,
+      membros: [{ idUser: "dono", idGrupo: "g1", funcao: Funcao.dono }],
+    };
+    mockProp(prisma.grupo, "findUnique", async () => grupoDono);
+    mockProp(prisma.membro, "findUnique", async () => ({ idUser: "u2" }));
     mockProp(prisma.user, "findUnique", async () => ({ id: "u2", deletedAt: null }));
 
     await assert.rejects(
@@ -134,7 +175,6 @@ describe("conviteService", () => {
 
     let conviteRemovido = false;
     mockProp(prisma.user, "findUnique", async () => null);
-    mockProp(prisma.grupo, "findUniqueOrThrow", async () => ({ nome: "Viagem" }));
     mockProp(prisma.user, "findUniqueOrThrow", async () => ({ name: "Bruno" }));
     mockProp(prisma.conviteGrupo, "delete", async () => {
       conviteRemovido = true;
@@ -142,9 +182,11 @@ describe("conviteService", () => {
     });
     mockProp(prisma, "$transaction", async (cb: (tx: unknown) => Promise<unknown>) =>
       cb({
-        $executeRaw: async () => 1,
-        membro: { findUnique: async () => ({ idUser: "dono", idGrupo: "g1", funcao: Funcao.dono }) },
-        grupo: { findUnique: async () => ({ encerradoEm: null }) },
+        membro: {
+          count: async ({ where }: { where?: { funcao?: Funcao } }) =>
+            where?.funcao === Funcao.dono ? 0 : 1,
+        },
+        grupo: { findUnique: async () => grupoDono },
         conviteGrupo: {
           upsert: async () => ({
             id: "c-orfao",

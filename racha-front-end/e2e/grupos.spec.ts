@@ -5,8 +5,23 @@ const GRUPO_MOCK = {
   id: "grupo-1",
   nome: "Viagem Litoral",
   descricao: "Casa e mercado",
-  idDono: USUARIO_PADRAO.id,
+  encerradoEm: null,
   createdAt: "2026-01-10T00:00:00.000Z",
+  membros: [
+    {
+      idUser: USUARIO_PADRAO.id,
+      funcao: "dono",
+      user: USUARIO_PADRAO,
+    },
+  ],
+};
+
+const GRUPO_ENCERRADO_MOCK = {
+  id: "grupo-2",
+  nome: "Aniversário 2025",
+  descricao: "Festa encerrada",
+  encerradoEm: "2026-01-20T00:00:00.000Z",
+  createdAt: "2026-01-05T00:00:00.000Z",
   membros: [
     {
       idUser: USUARIO_PADRAO.id,
@@ -29,7 +44,7 @@ const TAREFA_MOCK = {
       id: "parte-1",
       idUser: USUARIO_PADRAO.id,
       valor: 300,
-      status: "PENDENTE",
+      status: "AGENDADA",
     },
   ],
 };
@@ -42,7 +57,7 @@ test.describe("Fluxos de grupos e tarefas", () => {
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify([GRUPO_MOCK]),
+        body: JSON.stringify([GRUPO_MOCK, GRUPO_ENCERRADO_MOCK]),
       });
     });
 
@@ -50,6 +65,9 @@ test.describe("Fluxos de grupos e tarefas", () => {
 
     await expect(page).toHaveURL(/\/meus-grupos$/);
     await expect(page.getByText("Viagem Litoral")).toBeVisible();
+    await expect(page.getByText("Aniversário 2025")).toBeVisible();
+    await expect(page.getByText("Ativo", { exact: true })).toBeVisible();
+    await expect(page.getByText("Encerrado", { exact: true })).toBeVisible();
   });
 
   test("abre detalhes de um grupo e exibe tarefas", async ({ page }) => {

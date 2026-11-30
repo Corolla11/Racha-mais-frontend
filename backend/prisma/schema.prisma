@@ -31,7 +31,7 @@ model User {
   tarefasCriadas Tarefa[]        @relation("TarefaCriador")
   partes         Parte[]
   chavesPix      ChavePix[]
-  assinaturasPro AssinaturaPro[]
+  assinaturaPro  AssinaturaPro?
   notificacoes   Notificacao[]
   convitesEnviados ConviteGrupo[] @relation("ConviteEnviadoPor")
 
@@ -99,7 +99,6 @@ model Grupo {
   encerradoEm   DateTime?
   membros       Membro[]
   tarefas       Tarefa[]
-  assinaturaPro AssinaturaPro?
   convites      ConviteGrupo[]
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
@@ -158,6 +157,7 @@ model Tarefa {
   @@index([idGrupo])
   @@index([idUser])
   @@index([idUser, idGrupo])
+  @@index([dataFinal])
   @@map("tarefa")
 }
 
@@ -220,8 +220,7 @@ enum StatusAssinaturaPro {
 
 model AssinaturaPro {
   id                     String              @id @default(cuid())
-  idGrupo                String              @unique
-  idUser                 String?
+  idUser                 String              @unique
   ciclo                  CicloPlano
   status                 StatusAssinaturaPro @default(PENDENTE)
   valorCentavos          Int
@@ -231,8 +230,7 @@ model AssinaturaPro {
   createdAt              DateTime            @default(now())
   updatedAt              DateTime            @updatedAt
 
-  grupo Grupo @relation(fields: [idGrupo], references: [id], onDelete: Cascade)
-  user  User? @relation(fields: [idUser], references: [id], onDelete: SetNull)
+  user User @relation(fields: [idUser], references: [id], onDelete: Cascade)
 
   @@map("assinatura_pro")
 }

@@ -1,45 +1,34 @@
-import { useEffect, useId, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { SettingsBreadcrumb, SettingsTabs, StatusToast } from "../components/account-panels";
 import AppShell from "../components/app-shell";
 import Icon from "../components/icon";
 import Overlay from "../components/overlay";
 import { PageHeading } from "../components/ui";
 import { ApiError, apiRequest } from "../lib/api";
-import { ENDPOINTS, type AssinaturaGrupoApi, type PlanoApi } from "../lib/endpoints";
+import { ENDPOINTS, type AssinaturaUsuarioApi, type PlanoApi } from "../lib/endpoints";
 import { money } from "../lib/finance";
-
-type GrupoResumoApi = {
-  id: string;
-  nome: string;
-};
 
 const plans = [
   {
     name: "Grátis",
     month: 0,
     year: 0,
-    description: "Ideal para quem quer dividir contas esporádicas com poucos amigos.",
+    description: "Ideal para organizar seus primeiros rachas com amigos.",
     features: [
       "Até 2 grupos ativos simultâneos",
       "Até 10 membros por grupo",
-      "Divisão igualitária de despesas",
-      "Geração de QR Code Pix básico",
-      "Comprovantes em baixa resolução",
     ],
   },
   {
     name: "Pro",
     month: 4.9,
     year: 49.9,
-    description: "Perfeito para viagens longas, repúblicas e turmas ativas de amigos.",
+    description: "Mais espaço para criar grupos e reunir turmas maiores.",
     features: [
-      "+3 grupos adicionais (5 grupos no total)",
+      "+3 grupos adicionais (até 5 grupos ativos)",
       "+5 membros adicionais (até 15 membros por grupo)",
-      "Divisão por participantes selecionados",
-      "Organização de tarefas e compras em equipe",
-      "Comprovantes em alta resolução",
-      "Lembretes automáticos de pagamento",
+      "Benefícios aplicados a todos os grupos em que você é dono",
     ],
   },
 ];
@@ -48,12 +37,12 @@ const questions = [
   {
     icon: "event_repeat",
     question: "Posso cancelar a assinatura quando quiser?",
-    answer: "Sim. Você pode cancelar a assinatura do grupo em Minha assinatura quando desejar.",
+    answer: "Sim. Você pode cancelar sua assinatura em Planos & Assinaturas quando desejar, mantendo seus grupos e o histórico financeiro.",
   },
   {
     icon: "groups_2",
     question: "Todos do meu grupo precisam assinar o plano Pro?",
-    answer: "Não. Os benefícios do plano Pro são contratados por grupo pelo administrador e valem para todos os membros dele.",
+    answer: "Não. A assinatura Pro é vinculada à sua conta e amplia automaticamente o limite de membros de todos os grupos em que você é dono.",
   },
   {
     icon: "payments",
@@ -63,11 +52,11 @@ const questions = [
   {
     icon: "swap_vert",
     question: "O que acontece se eu cancelar o checkout pendente?",
-    answer: "O checkout pendente é cancelado imediatamente e o grupo continua operando normalmente no plano Grátis.",
+    answer: "O checkout pendente é cancelado imediatamente e sua conta continua operando normalmente no plano Grátis.",
   },
 ];
 
-const statusLabels: Record<NonNullable<AssinaturaGrupoApi["assinatura"]>["status"], string> = {
+const statusLabels: Record<NonNullable<AssinaturaUsuarioApi["assinatura"]>["status"], string> = {
   ATIVA: "Ativa",
   PENDENTE: "Aguardando pagamento",
   CANCELADA: "Cancelada",
@@ -77,23 +66,15 @@ const statusLabels: Record<NonNullable<AssinaturaGrupoApi["assinatura"]>["status
 const primaryCta = "bg-primary-container hover:bg-primary text-on-primary shadow-[0_8px_20px_-4px_rgba(255,140,66,0.35)] active:scale-[0.98] transition-all";
 
 export default function Assinatura({ manage = false }: { manage?: boolean }) {
-  const [searchParams, setSearchParams] = useSearchParams();
   const [annual, setAnnual] = useState(false);
   const [planosBackend, setPlanosBackend] = useState<PlanoApi[]>([]);
-  const [grupos, setGrupos] = useState<GrupoResumoApi[]>([]);
-  const [grupoSelecionado, setGrupoSelecionado] = useState(() => searchParams.get("grupo") ?? "");
-  const [estadoAssinatura, setEstadoAssinatura] = useState<{
-    idGrupo: string;
-    dados: AssinaturaGrupoApi;
-  } | null>(null);
-  const [carregandoGrupos, setCarregandoGrupos] = useState(true);
-  const [carregandoId, setCarregandoId] = useState<string | null>(null);
+  const [dadosAssinatura, setDadosAssinatura] = useState<AssinaturaUsuarioApi | null>(null);
+  const [carregandoAssinatura, setCarregandoAssinatura] = useState(true);
   const [processando, setProcessando] = useState(false);
   const [cancel, setCancel] = useState(false);
   const [message, setMessage] = useState("");
   const [erro, setErro] = useState("");
   const [openQuestion, setOpenQuestion] = useState<number | null>(null);
-  const selectId = useId();
 
   useEffect(() => {
     let ativo = true;
@@ -103,18 +84,21 @@ export default function Assinatura({ manage = false }: { manage?: boolean }) {
       })
       .catch(() => {});
 
-    apiRequest<GrupoResumoApi[]>(ENDPOINTS.grupos.base)
-      .then((lista) => {
-        if (!ativo || !Array.isArray(lista)) return;
-        setGrupos(lista);
-        setGrupoSelecionado((atual) => {
-          if (atual && lista.some((g) => g.id === atual)) return atual;
-          return lista[0]?.id ?? "";
-        });
+    apiRequest<AssinaturaUsuarioApi>(ENDPOINTS.assinaturas.me)
+      .then((dados) => {
+        if (ativo) {
+          setDadosAssinatura(dados);
+          setErro("");
+        }
       })
-      .catch(() => {})
+      .catch((err) => {
+        if (ativo) {
+          setDadosAssinatura(null);
+          setErro(err instanceof ApiError ? err.message : "Não foi possível consultar sua assinatura.");
+        }
+      })
       .finally(() => {
-        if (ativo) setCarregandoGrupos(false);
+        if (ativo) setCarregandoAssinatura(false);
       });
 
     return () => {
@@ -122,46 +106,7 @@ export default function Assinatura({ manage = false }: { manage?: boolean }) {
     };
   }, []);
 
-  useEffect(() => {
-    if (!grupoSelecionado) return;
-    let ativo = true;
-    apiRequest<AssinaturaGrupoApi>(ENDPOINTS.assinaturas.doGrupo(grupoSelecionado))
-      .then((dados) => {
-        if (ativo) {
-          setEstadoAssinatura({ idGrupo: grupoSelecionado, dados });
-          setErro("");
-          setCarregandoId(null);
-        }
-      })
-      .catch((err) => {
-        if (ativo) {
-          setEstadoAssinatura(null);
-          setErro(err instanceof ApiError ? err.message : "Não foi possível consultar a assinatura do grupo.");
-          setCarregandoId(null);
-        }
-      });
-    return () => {
-      ativo = false;
-    };
-  }, [grupoSelecionado]);
-
-  function trocarGrupo(novoId: string) {
-    setCarregandoId(novoId || null);
-    setErro("");
-    setGrupoSelecionado(novoId);
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev);
-      if (novoId) next.set("grupo", novoId);
-      else next.delete("grupo");
-      return next;
-    }, { replace: true });
-  }
-
   async function iniciarUpgradePro() {
-    if (!grupoSelecionado) {
-      setErro("Selecione ou crie um grupo antes de contratar o plano Pro.");
-      return;
-    }
     setErro("");
     setMessage("");
     setProcessando(true);
@@ -171,14 +116,14 @@ export default function Assinatura({ manage = false }: { manage?: boolean }) {
         status: "PENDENTE" | "ATIVA" | "CANCELADA" | "FALHOU";
         ciclo: "mensal" | "anual";
         valorCentavos: number;
-      }>(ENDPOINTS.assinaturas.checkoutPro(grupoSelecionado), {
+      }>(ENDPOINTS.assinaturas.checkoutPro, {
         method: "POST",
         body: { ciclo: annual ? "anual" : "mensal" },
       });
-      const atualizada = await apiRequest<AssinaturaGrupoApi>(
-        ENDPOINTS.assinaturas.doGrupo(grupoSelecionado),
+      const atualizada = await apiRequest<AssinaturaUsuarioApi>(
+        ENDPOINTS.assinaturas.me,
       ).catch(() => null);
-      if (atualizada) setEstadoAssinatura({ idGrupo: grupoSelecionado, dados: atualizada });
+      if (atualizada) setDadosAssinatura(atualizada);
       if (res.checkoutUrl) {
         window.open(res.checkoutUrl, "_blank", "noopener,noreferrer");
         setMessage("Checkout aberto em uma nova aba. Conclua o pagamento para ativar o plano Pro.");
@@ -191,18 +136,17 @@ export default function Assinatura({ manage = false }: { manage?: boolean }) {
   }
 
   async function cancelarAssinatura() {
-    if (!grupoSelecionado) return;
     setErro("");
     setMessage("");
     setProcessando(true);
     try {
-      await apiRequest<{ status: string }>(ENDPOINTS.assinaturas.cancelar(grupoSelecionado), {
+      await apiRequest<{ status: string }>(ENDPOINTS.assinaturas.cancelar, {
         method: "POST",
       });
-      const atualizada = await apiRequest<AssinaturaGrupoApi>(
-        ENDPOINTS.assinaturas.doGrupo(grupoSelecionado),
+      const atualizada = await apiRequest<AssinaturaUsuarioApi>(
+        ENDPOINTS.assinaturas.me,
       );
-      setEstadoAssinatura({ idGrupo: grupoSelecionado, dados: atualizada });
+      setDadosAssinatura(atualizada);
       setCancel(false);
       setMessage("Assinatura cancelada com sucesso.");
     } catch (err) {
@@ -224,60 +168,18 @@ export default function Assinatura({ manage = false }: { manage?: boolean }) {
     };
   });
 
-  const dadosGrupo =
-    grupoSelecionado && estadoAssinatura?.idGrupo === grupoSelecionado
-      ? estadoAssinatura.dados
-      : null;
-  const carregandoAssinatura = Boolean(
-    grupoSelecionado && carregandoId === grupoSelecionado && !dadosGrupo,
-  );
-  const assinaturaAtual = dadosGrupo?.assinatura ?? null;
-  const isPro = Boolean(dadosGrupo?.isPro);
+  const assinaturaAtual = dadosAssinatura?.assinatura ?? null;
+  const isPro = Boolean(dadosAssinatura?.isPro);
   const podeCancelar =
     assinaturaAtual?.status === "ATIVA" || assinaturaAtual?.status === "PENDENTE";
-
-  const seletorGrupo = (
-    <div className="mb-space-lg rounded-xl bg-surface-container-lowest p-space-md shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-space-md">
-      <div className="space-y-0.5">
-        <label htmlFor={selectId} className="font-label-md text-label-md font-semibold text-on-surface block">
-          Grupo da assinatura
-        </label>
-        <p className="font-body-sm text-body-sm text-on-surface-variant">
-          No Racha+, o plano Pro é vinculado individualmente a cada grupo.
-        </p>
-      </div>
-      {carregandoGrupos ? (
-        <span className="font-body-sm text-body-sm text-on-surface-variant">Carregando grupos...</span>
-      ) : grupos.length === 0 ? (
-        <Link
-          to="/criar-grupo"
-          className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-primary-container px-space-md font-label-md text-label-md text-on-primary hover:bg-primary transition-colors"
-        >
-          <Icon name="add_circle" size={18} />
-          <span>Criar meu primeiro grupo</span>
-        </Link>
-      ) : (
-        <select
-          id={selectId}
-          value={grupoSelecionado}
-          onChange={(e) => trocarGrupo(e.target.value)}
-          className="min-h-11 rounded-lg bg-surface-container-low px-space-md py-2 font-body-md text-body-md text-on-surface focus:outline-none focus:ring-2 focus:ring-primary-container"
-        >
-          {grupos.map((g) => (
-            <option key={g.id} value={g.id}>{g.nome}</option>
-          ))}
-        </select>
-      )}
-    </div>
-  );
 
   return (
     <AppShell title={manage ? "Configurações da conta" : "Planos e Assinaturas"} bare>
       {manage ? (
-        <div className="max-w-5xl mx-auto px-gutter-mobile sm:px-gutter py-space-lg md:py-space-xl">
+        <div className="max-w-6xl mx-auto px-gutter-mobile sm:px-gutter py-space-lg md:py-space-xl">
           <SettingsBreadcrumb trail={[{ label: "Configurações", to: "/perfil" }, { label: "Planos & Assinaturas" }]} />
           <div className="mb-space-xl">
-            <PageHeading title="Configurações" eyebrow="Sua assinatura" description="Consulte o plano do grupo selecionado e gerencie a assinatura Pro." />
+            <PageHeading title="Configurações" eyebrow="Sua assinatura" description="Consulte o plano da sua conta e gerencie sua assinatura Pro." />
           </div>
           <SettingsTabs active="plans" />
           <StatusToast message={message} onDone={() => setMessage("")} />
@@ -287,7 +189,6 @@ export default function Assinatura({ manage = false }: { manage?: boolean }) {
               <span>{erro}</span>
             </div>
           )}
-          {seletorGrupo}
           <div className="flex flex-col gap-space-xl">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-space-xl items-start">
               <section className="lg:col-span-8 bg-surface-container-lowest rounded-xl p-space-lg md:p-space-xl shadow-sm">
@@ -297,11 +198,15 @@ export default function Assinatura({ manage = false }: { manage?: boolean }) {
                       <Icon name="workspace_premium" size={24} />
                     </div>
                     <div>
-                      <span className="font-label-sm text-label-sm font-semibold tracking-wider uppercase text-primary">Assinatura do Grupo</span>
+                      <span className="font-label-sm text-label-sm font-semibold tracking-wider uppercase text-primary">Assinatura da Conta</span>
                       <h2 className="font-headline-md text-headline-md text-on-surface">
                         {carregandoAssinatura ? "Consultando..." : isPro ? "Plano Pro" : "Plano Grátis"}
                       </h2>
-                      <p className="font-body-sm text-body-sm text-on-surface-variant mt-0.5">Mais organização para dividir bons momentos.</p>
+                      <p className="font-body-sm text-body-sm text-on-surface-variant mt-0.5">
+                        {isPro
+                          ? "Até 5 grupos ativos e até 15 membros em cada grupo em que você é dono."
+                          : "Até 2 grupos ativos e até 10 membros por grupo."}
+                      </p>
                     </div>
                   </div>
                   <span className={`self-start inline-flex items-center gap-1.5 px-3 py-1 rounded-full font-label-sm text-label-sm font-semibold whitespace-nowrap ${assinaturaAtual?.status === "CANCELADA" || assinaturaAtual?.status === "FALHOU" ? "bg-surface-container-high text-on-surface-variant" : "bg-primary-fixed text-on-primary-fixed"}`}>
@@ -323,7 +228,7 @@ export default function Assinatura({ manage = false }: { manage?: boolean }) {
                 </div>
                 <div className="flex flex-wrap items-center gap-space-sm mt-space-lg">
                   <Link
-                    to={grupoSelecionado ? `/assinatura?grupo=${encodeURIComponent(grupoSelecionado)}` : "/assinatura"}
+                    to="/assinatura"
                     className={`inline-flex items-center justify-center gap-space-xs px-space-lg h-11 rounded-lg font-label-md text-label-md ${primaryCta}`}
                   >
                     Ver planos <Icon name="arrow_forward" size={18} />
@@ -357,7 +262,7 @@ export default function Assinatura({ manage = false }: { manage?: boolean }) {
                   <Icon name="verified_user" size={28} />
                 </div>
                 <h2 className="font-headline-sm text-headline-sm text-on-surface">Você tem o controle</h2>
-                <p className="font-body-sm text-body-sm text-on-surface-variant">Cancele a assinatura do grupo quando quiser. Seus grupos e o histórico financeiro serão preservados.</p>
+                <p className="font-body-sm text-body-sm text-on-surface-variant">Cancele sua assinatura quando quiser. Seus grupos e o histórico financeiro serão preservados.</p>
                 <Link to="/faq" className="inline-flex items-center gap-1 text-primary font-label-md text-label-md hover:underline">
                   Entenda como funcionam os planos <Icon name="arrow_outward" size={16} />
                 </Link>
@@ -378,7 +283,7 @@ export default function Assinatura({ manage = false }: { manage?: boolean }) {
               </div>
               <h1 className="font-headline-lg md:font-display text-headline-lg md:text-display text-on-surface tracking-tight mb-space-sm">Planos e Assinaturas</h1>
               <p className="font-body-lg text-body-lg text-on-surface-variant leading-relaxed">
-                Escolha o melhor plano para organizar suas despesas em grupo. Cancele quando quiser.
+                Assine na sua conta para ampliar o limite de grupos e membros em todos os grupos em que você é dono.
               </p>
               <div className="inline-flex items-center justify-center mt-space-lg p-1.5 rounded-full bg-surface-container-lowest shadow-sm gap-2" role="group" aria-label="Periodicidade da cobrança">
                 <button type="button" aria-pressed={!annual} onClick={() => setAnnual(false)} className={`px-5 py-2 min-h-11 rounded-full font-label-md text-label-md transition-all duration-200 cursor-pointer ${!annual ? "text-on-primary bg-primary-container shadow-sm" : "text-on-surface-variant hover:text-on-surface"}`}>Mensal</button>
@@ -400,8 +305,6 @@ export default function Assinatura({ manage = false }: { manage?: boolean }) {
               </div>
             )}
 
-            <div className="max-w-4xl mx-auto">{seletorGrupo}</div>
-
             <div className="grid grid-cols-1 md:grid-cols-2 gap-space-lg items-stretch max-w-4xl mx-auto mb-space-xl pt-space-sm">
               {planosVisiveis.map((plan, index) => {
                 const featured = index === 1;
@@ -412,7 +315,7 @@ export default function Assinatura({ manage = false }: { manage?: boolean }) {
                     {featured && (
                       <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 z-10">
                         <span className="px-4 py-1 rounded-full bg-primary-container text-on-primary font-label-sm text-label-sm shadow-md flex items-center gap-1.5 whitespace-nowrap">
-                          <Icon name="star" size={16} filled /><span>Mais Escolhido pelos Grupos</span>
+                          <Icon name="star" size={16} filled /><span>Mais Escolhido</span>
                         </span>
                       </div>
                     )}
@@ -423,7 +326,7 @@ export default function Assinatura({ manage = false }: { manage?: boolean }) {
                           {featured && <Icon name="bolt" size={20} filled className="text-primary-container" />}
                         </h2>
                         {index === 0 && !isPro && <span className="px-2.5 py-1 rounded-full bg-surface-container-high text-on-surface-variant font-label-sm text-label-sm whitespace-nowrap">Plano Atual</span>}
-                        {featured && isPro && <span className="px-2.5 py-1 rounded-full bg-primary-fixed text-on-primary-fixed-variant font-label-sm text-label-sm font-bold">Ativo no grupo</span>}
+                        {featured && isPro && <span className="px-2.5 py-1 rounded-full bg-primary-fixed text-on-primary-fixed-variant font-label-sm text-label-sm font-bold">Ativo na sua conta</span>}
                         {featured && !isPro && <span className="px-2.5 py-1 rounded-full bg-primary-fixed text-on-primary-fixed-variant font-label-sm text-label-sm font-bold">Recomendado</span>}
                       </div>
                       <p className="font-body-sm text-body-sm text-on-surface-variant mb-space-md min-h-[40px]">{plan.description}</p>
@@ -456,10 +359,10 @@ export default function Assinatura({ manage = false }: { manage?: boolean }) {
                       </button>
                     ) : isPro ? (
                       <Link
-                        to={grupoSelecionado ? `/gerenciar-assinatura?grupo=${encodeURIComponent(grupoSelecionado)}` : "/gerenciar-assinatura"}
+                        to="/gerenciar-assinatura"
                         className="w-full min-h-11 py-3.5 px-5 rounded-lg bg-surface-container-high hover:bg-surface-container text-on-surface font-label-md text-label-md transition-all flex items-center justify-center gap-2"
                       >
-                        <span>Gerenciar assinatura do grupo</span>
+                        <span>Gerenciar minha assinatura</span>
                         <Icon name="settings" size={18} />
                       </Link>
                     ) : pendenteUrl ? (
@@ -475,7 +378,7 @@ export default function Assinatura({ manage = false }: { manage?: boolean }) {
                     ) : (
                       <button
                         type="button"
-                        disabled={!grupoSelecionado || processando || carregandoAssinatura}
+                        disabled={processando || carregandoAssinatura}
                         onClick={() => void iniciarUpgradePro()}
                         className={`w-full min-h-11 py-3.5 px-5 rounded-lg font-label-md text-label-md flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${primaryCta}`}
                       >
@@ -522,7 +425,7 @@ export default function Assinatura({ manage = false }: { manage?: boolean }) {
                 </Link>
               </p>
               <p className="font-label-sm text-label-sm text-outline">
-                <Link to={grupoSelecionado ? `/gerenciar-assinatura?grupo=${encodeURIComponent(grupoSelecionado)}` : "/gerenciar-assinatura"} className="text-primary font-semibold hover:underline">
+                <Link to="/gerenciar-assinatura" className="text-primary font-semibold hover:underline">
                   Gerenciar minha assinatura →
                 </Link>
               </p>
@@ -557,7 +460,7 @@ export default function Assinatura({ manage = false }: { manage?: boolean }) {
           }
         >
           <p className="font-body-sm text-body-sm text-on-surface-variant">
-            A assinatura Pro deste grupo será cancelada e os registros financeiros existentes permanecerão preservados.
+            A assinatura Pro da sua conta será cancelada e os grupos e registros financeiros existentes permanecerão preservados.
           </p>
         </Overlay>
       )}

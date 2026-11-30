@@ -1,45 +1,36 @@
 import type { Request, Response } from "express";
+import { z } from "zod";
 import { AppError } from "../../errors/AppError.js";
 import {
   assinaturaService,
-  validarCicloPlano,
   verificarAssinaturaWebhook,
   verificarSecretWebhook,
 } from "./assinatura.service.js";
+
+const criarCheckoutSchema = z
+  .object({
+    ciclo: z.enum(["mensal", "anual"], "Ciclo deve ser mensal ou anual"),
+  })
+  .strict();
 
 export const assinaturaController = {
   listarPlanos(_req: Request, res: Response) {
     res.json({ planos: assinaturaService.listarPlanos() });
   },
 
-  async obterDoGrupo(req: Request, res: Response) {
-    res.json(
-      await assinaturaService.obterDoGrupo(
-        res.locals.user.id,
-        String(req.params.idGrupo),
-      ),
-    );
+  async obterDoUsuario(_req: Request, res: Response) {
+    res.json(await assinaturaService.obterDoUsuario(res.locals.user.id));
   },
 
   async criarCheckout(req: Request, res: Response) {
-    const ciclo = validarCicloPlano(req.body?.ciclo);
-    if (!ciclo) throw new AppError(400, "Ciclo deve ser mensal ou anual");
+    const { ciclo } = criarCheckoutSchema.parse(req.body);
     res.status(201).json(
-      await assinaturaService.criarCheckout(
-        res.locals.user.id,
-        String(req.params.idGrupo),
-        ciclo,
-      ),
+      await assinaturaService.criarCheckout(res.locals.user.id, ciclo),
     );
   },
 
-  async cancelarDoGrupo(req: Request, res: Response) {
-    res.json(
-      await assinaturaService.cancelarDoGrupo(
-        res.locals.user.id,
-        String(req.params.idGrupo),
-      ),
-    );
+  async cancelarDoUsuario(_req: Request, res: Response) {
+    res.json(await assinaturaService.cancelarDoUsuario(res.locals.user.id));
   },
 
   async receberWebhook(req: Request, res: Response) {

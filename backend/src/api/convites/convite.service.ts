@@ -2,15 +2,9 @@ import { createHash, randomBytes } from "node:crypto";
 import { AppError } from "../../errors/AppError.js";
 import { Funcao, TipoNotificacao } from "../../generated/prisma/enums.js";
 import { sendGroupInviteEmail } from "../../lib/email.js";
-import {
-  erroPrismaComCodigo,
-  exigirDono,
-  exigirDonoNaTransacao,
-  exigirGrupoAberto,
-  exigirMembro,
-  transacionarGrupo,
-} from "../../lib/grupo-helpers.js";
-import { prisma } from "../../lib/prisma.js";
+import { exigirAcessoGrupo } from "../../lib/grupo-helpers.js";
+import { comTransacao, erroPrismaComCodigo, prisma } from "../../lib/prisma.js";
+import { exigirVagaMembroNoGrupo } from "../assinaturas/assinatura.service.js";
 
 const SETE_DIAS_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -36,8 +30,11 @@ function urlFrontend(): string {
 export const conviteService = {
   async criar(idSolicitante: string, idGrupo: string, emailRaw: string) {
     const email = emailRaw.trim().toLowerCase();
-    await exigirDono(idSolicitante, idGrupo);
-    await exigirGrupoAberto(prisma, idGrupo);
+    const { grupo } = await exigirAcessoGrupo(idGrupo, {
+      idUser: idSolicitante,
+      dono: true,
+      aberto: true,
+    });
 
     const usuarioAlvo = await prisma.user.findUnique({
       where: { email },
@@ -60,20 +57,19 @@ export const conviteService = {
     const tokenHash = hashTokenConvite(token);
     const expiresAt = new Date(Date.now() + SETE_DIAS_MS);
 
-    const [grupo, convidante] = await Promise.all([
-      prisma.grupo.findUniqueOrThrow({
-        where: { id: idGrupo },
-        select: { nome: true },
-      }),
-      prisma.user.findUniqueOrThrow({
-        where: { id: idSolicitante },
-        select: { name: true },
-      }),
-    ]);
+    const convidante = await prisma.user.findUniqueOrThrow({
+      where: { id: idSolicitante },
+      select: { name: true },
+    });
 
-    const convite = await transacionarGrupo(idGrupo, async (tx) => {
-      await exigirDonoNaTransacao(tx, idSolicitante, idGrupo);
-      await exigirGrupoAberto(tx, idGrupo);
+    const convite = await comTransacao(async (tx) => {
+      await exigirAcessoGrupo(idGrupo, {
+        idUser: idSolicitante,
+        dono: true,
+        aberto: true,
+        db: tx,
+      });
+      await exigirVagaMembroNoGrupo(tx, idGrupo);
       return tx.conviteGrupo.upsert({
         where: { idGrupo_email: { idGrupo, email } },
         update: {
@@ -118,7 +114,7 @@ export const conviteService = {
   },
 
   async listar(idSolicitante: string, idGrupo: string) {
-    await exigirMembro(idSolicitante, idGrupo);
+    await exigirAcessoGrupo(idGrupo, { idUser: idSolicitante });
     return prisma.conviteGrupo.findMany({
       where: {
         idGrupo,
@@ -136,8 +132,11 @@ export const conviteService = {
   },
 
   async cancelar(idSolicitante: string, idGrupo: string, idConvite: string) {
-    await exigirDono(idSolicitante, idGrupo);
-    await exigirGrupoAberto(prisma, idGrupo);
+    await exigirAcessoGrupo(idGrupo, {
+      idUser: idSolicitante,
+      dono: true,
+      aberto: true,
+    });
     const resultado = await prisma.conviteGrupo.deleteMany({
       where: { id: idConvite, idGrupo },
     });
@@ -206,8 +205,15 @@ export const conviteService = {
       );
     }
 
-    await transacionarGrupo(convite.idGrupo, async (tx) => {
-      await exigirGrupoAberto(tx, convite.idGrupo);
+    await comTransacao(async (tx) => {
+      await exigirAcessoGrupo(convite.idGrupo, { aberto: true, db: tx });
+      const jaMembro = await tx.membro.findUnique({
+        where: { idUser_idGrupo: { idUser, idGrupo: convite.idGrupo } },
+        select: { idUser: true },
+      });
+      if (!jaMembro) {
+        await exigirVagaMembroNoGrupo(tx, convite.idGrupo);
+      }
       const marcado = await tx.conviteGrupo.updateMany({
         where: { id: convite.id, aceitoEm: null },
         data: { aceitoEm: new Date() },

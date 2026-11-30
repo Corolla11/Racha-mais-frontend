@@ -19,11 +19,11 @@ const LABELS_PIX: Record<TipoChavePix, string> = {
   aleatoria: "Aleatória",
 };
 
-const panelInfo: Record<Panel, { crumb: string; width: string; eyebrow?: string; description: string }> = {
-  profile: { crumb: "Meu Perfil", width: "max-w-6xl", description: "Gerencie seus dados pessoais, chave Pix para rateios e preferências de conta com transparência e controle total." },
-  security: { crumb: "Segurança & Conta", width: "max-w-5xl", description: "Controle de acesso, credenciais e segurança da conta." },
-  pix: { crumb: "Pagamentos & Pix", width: "max-w-4xl", eyebrow: "Preferências Financeiras", description: "Gerencie suas chaves Pix para recebimento e cartões cadastrados." },
-  notifications: { crumb: "Notificações", width: "max-w-4xl", eyebrow: "Canais de Aviso", description: "Escolha como e quando o Racha+ avisa você sobre rateios, despesas e acertos." },
+const panelInfo: Record<Panel, { crumb: string; eyebrow?: string; description: string }> = {
+  profile: { crumb: "Meu Perfil", description: "Gerencie seus dados pessoais, chave Pix para rateios e preferências de conta com transparência e controle total." },
+  security: { crumb: "Segurança & Conta", description: "Controle de acesso, credenciais e segurança da conta." },
+  pix: { crumb: "Pagamentos & Pix", eyebrow: "Preferências Financeiras", description: "Gerencie suas chaves Pix para recebimento e cartões cadastrados." },
+  notifications: { crumb: "Notificações", eyebrow: "Canais de Aviso", description: "Escolha como e quando o Racha+ avisa você sobre rateios, despesas e acertos." },
 };
 
 function Perfil() {
@@ -83,7 +83,7 @@ function Perfil() {
     <AppShell title="Configurações da Conta" bare>
       <div className="relative w-full overflow-hidden">
         {panel === "pix" && <div aria-hidden="true" className="absolute -top-32 left-1/2 -translate-x-1/2 w-[720px] h-64 bg-gradient-to-b from-primary-container/10 via-primary/5 to-transparent rounded-full blur-3xl pointer-events-none"/>}
-        <div className={`${info.width} mx-auto px-gutter-mobile sm:px-gutter py-space-lg md:py-space-xl relative`}>
+        <div className="max-w-6xl mx-auto px-gutter-mobile sm:px-gutter py-space-lg md:py-space-xl relative">
           <SettingsBreadcrumb trail={[{ label: "Configurações", to: "/perfil" }, { label: info.crumb }]}/>
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-space-md mb-space-xl">
             <PageHeading
@@ -177,7 +177,7 @@ function ProfilePanel({
   const [message, setMessage] = useState("");
   const pixKey = chavePix ? formatarChavePix(chavePix.tipoChave, chavePix.chave) : "";
   const pixType = chavePix ? LABELS_PIX[chavePix.tipoChave] ?? chavePix.tipoChave : "Celular";
-  const dirty = (Object.keys(form) as (keyof ProfileForm)[]).some(field => form[field] !== saved[field]);
+  const dirty = (["name", "bio", "city", "phone"] as const).some(field => form[field] !== saved[field]);
   function update(field: keyof ProfileForm, value: string) { setForm(previous => ({ ...previous, [field]: value })); }
 
   async function salvarPerfil() {
@@ -317,7 +317,7 @@ function ProfilePanel({
                 <label htmlFor={`${ids}-handle`} className={labelClass}><span>Nome de Usuário (@handle)</span></label>
                 <div className="relative flex items-center">
                   <span className="absolute left-space-md text-outline font-label-md" aria-hidden="true">@</span>
-                  <input id={`${ids}-handle`} type="text" value={form.handle} onChange={event => update("handle", event.target.value.replace(/^@+/, ""))} className={`${fieldClass} pl-8 pr-space-md`}/>
+                  <input id={`${ids}-handle`} type="text" disabled value={form.handle} className="w-full pl-8 pr-space-md py-3 rounded-lg bg-surface-container text-on-surface-variant font-body-md text-body-md cursor-not-allowed"/>
                 </div>
               </div>
               <div className="md:col-span-2 space-y-1.5">
@@ -350,7 +350,7 @@ function ProfilePanel({
                 </label>
                 <div className="relative flex items-center">
                   <Icon name="mail" size={20} className="absolute left-space-md text-outline pointer-events-none"/>
-                  <input id={`${ids}-email`} type="email" autoComplete="email" value={form.email} onChange={event => update("email", event.target.value)} className={`${fieldClass} pl-11 pr-space-md`}/>
+                  <input id={`${ids}-email`} type="email" autoComplete="email" disabled value={form.email} className="w-full pl-11 pr-space-md py-3 rounded-lg bg-surface-container text-on-surface-variant font-body-md text-body-md cursor-not-allowed"/>
                 </div>
               </div>
               <div className="space-y-1.5">
@@ -360,15 +360,6 @@ function ProfilePanel({
                   <input id={`${ids}-phone`} type="tel" autoComplete="tel" placeholder="(00) 00000-0000" value={form.phone} onChange={event => update("phone", event.target.value)} className={`${fieldClass} pl-11 pr-space-md`}/>
                 </div>
                 <p className="font-label-sm text-label-sm text-on-surface-variant">Informação opcional exibida apenas para referência de contato.</p>
-              </div>
-              <div className="space-y-1.5">
-                <label htmlFor={`${ids}-cpf`} className="font-label-md text-label-md text-on-surface font-medium flex items-center gap-1.5"><span>CPF</span><Icon name="lock" size={16} className="text-tertiary"/></label>
-                <div className="relative flex items-center">
-                  <Icon name="shield" size={20} className="absolute left-space-md text-outline pointer-events-none"/>
-                  <input id={`${ids}-cpf`} type="text" disabled value="" placeholder="Não informado" className="w-full pl-11 pr-24 py-3 rounded-lg bg-surface-container text-on-surface-variant placeholder:text-outline font-body-md text-body-md cursor-not-allowed"/>
-                  <span className="absolute right-space-md font-label-sm text-label-sm text-outline font-medium">Protegido</span>
-                </div>
-                <p className="font-label-sm text-label-sm text-on-surface-variant">Para alterar dados fiscais cadastrados, solicite ao suporte.</p>
               </div>
             </div>
           </div>

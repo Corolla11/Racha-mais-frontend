@@ -2,14 +2,13 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { afterEach, describe, it } from "node:test";
 import { AppError } from "../../../errors/AppError.js";
-import { CicloPlano, Funcao, StatusAssinaturaPro } from "../../../generated/prisma/enums.js";
+import { CicloPlano, StatusAssinaturaPro } from "../../../generated/prisma/enums.js";
 
 process.env.DATABASE_URL ??= "postgresql://localhost:5432/racha_test";
 
 const { prisma } = await import("../../../lib/prisma.js");
 const {
   assinaturaService,
-  validarCicloPlano,
   verificarAssinaturaWebhook,
   verificarSecretWebhook,
 } = await import("../assinatura.service.js");
@@ -18,13 +17,17 @@ function mockProp(obj: object, prop: string, value: unknown) {
   Object.defineProperty(obj, prop, { value, configurable: true, writable: true });
 }
 
-const origMembro = { ...prisma.membro };
 const origAssinatura = { ...prisma.assinaturaPro };
 const origTx = prisma.$transaction;
 const origFetch = globalThis.fetch;
 
 describe("catálogo e validação do plano Pro", () => {
-  it("expõe os preços mensal e anual em centavos e benefícios ainda vazios", () => {
+  it("expõe os preços mensal e anual em centavos e benefícios de limites", () => {
+    const beneficiosEsperados = [
+      "Até 5 grupos ativos simultâneos (+3 grupos)",
+      "Até 15 membros por grupo (+5 membros)",
+      "Benefícios aplicados a todos os grupos em que você é dono",
+    ];
     assert.deepEqual(assinaturaService.listarPlanos(), [
       {
         id: "pro-mensal",
@@ -32,7 +35,7 @@ describe("catálogo e validação do plano Pro", () => {
         ciclo: "mensal",
         valorCentavos: 490,
         moeda: "BRL",
-        beneficios: [],
+        beneficios: beneficiosEsperados,
       },
       {
         id: "pro-anual",
@@ -40,16 +43,35 @@ describe("catálogo e validação do plano Pro", () => {
         ciclo: "anual",
         valorCentavos: 4990,
         moeda: "BRL",
-        beneficios: [],
+        beneficios: beneficiosEsperados,
       },
     ]);
   });
+});
 
-  it("aceita apenas ciclos mensal e anual", () => {
-    assert.equal(validarCicloPlano("mensal"), "mensal");
-    assert.equal(validarCicloPlano("anual"), "anual");
-    assert.equal(validarCicloPlano("semanal"), null);
-    assert.equal(validarCicloPlano(undefined), null);
+describe("assinaturaService.obterDoUsuario", () => {
+  afterEach(() => {
+    Object.assign(prisma.assinaturaPro, origAssinatura);
+  });
+
+  it("retorna limites Grátis quando não há assinatura ativa e limites Pro quando ATIVA", async () => {
+    mockProp(prisma.assinaturaPro, "findUnique", async () => null);
+    const gratis = await assinaturaService.obterDoUsuario("u1");
+    assert.equal(gratis.isPro, false);
+    assert.deepEqual(gratis.limites, { maxGruposAtivos: 2, maxMembrosPorGrupo: 10 });
+    assert.equal(gratis.assinatura, null);
+
+    mockProp(prisma.assinaturaPro, "findUnique", async () => ({
+      ciclo: CicloPlano.mensal,
+      status: StatusAssinaturaPro.ATIVA,
+      valorCentavos: 490,
+      checkoutUrl: "https://pay.abacate.test/c1",
+      createdAt: new Date("2026-01-01T00:00:00Z"),
+      updatedAt: new Date("2026-01-01T00:00:00Z"),
+    }));
+    const pro = await assinaturaService.obterDoUsuario("u1");
+    assert.equal(pro.isPro, true);
+    assert.deepEqual(pro.limites, { maxGruposAtivos: 5, maxMembrosPorGrupo: 15 });
   });
 });
 
@@ -75,7 +97,6 @@ describe("validação de webhook AbacatePay", () => {
 
 describe("assinaturaService.criarCheckout", () => {
   afterEach(() => {
-    Object.assign(prisma.membro, origMembro);
     Object.assign(prisma.assinaturaPro, origAssinatura);
     mockProp(prisma, "$transaction", origTx);
     globalThis.fetch = origFetch;
@@ -86,17 +107,9 @@ describe("assinaturaService.criarCheckout", () => {
     process.env.ABACATEPAY_RETURN_URL = "https://app.racha.test/retorno";
     process.env.ABACATEPAY_COMPLETION_URL = "https://app.racha.test/ok";
 
-    mockProp(prisma.membro, "findUnique", async () => ({
-      idUser: "dono",
-      idGrupo: "g1",
-      funcao: Funcao.dono,
-    }));
     mockProp(prisma, "$transaction", async (cb: (tx: unknown) => Promise<unknown>) =>
       cb({
         $executeRaw: async () => 1,
-        membro: {
-          findUnique: async () => ({ idUser: "dono", idGrupo: "g1", funcao: Funcao.dono }),
-        },
         assinaturaPro: {
           findUnique: async () => ({
             id: "ass-1",
@@ -109,7 +122,7 @@ describe("assinaturaService.criarCheckout", () => {
       }),
     );
 
-    const res = await assinaturaService.criarCheckout("dono", "g1", "mensal");
+    const res = await assinaturaService.criarCheckout("u1", "mensal");
     assert.equal(res.checkoutUrl, "https://pay.abacate.test/c1");
     assert.equal(res.status, StatusAssinaturaPro.PENDENTE);
   });
@@ -121,17 +134,9 @@ describe("assinaturaService.criarCheckout", () => {
     process.env.ABACATEPAY_COMPLETION_URL = "https://app.racha.test/ok";
 
     let whereUpdateMany: unknown = null;
-    mockProp(prisma.membro, "findUnique", async () => ({
-      idUser: "dono",
-      idGrupo: "g1",
-      funcao: Funcao.dono,
-    }));
     mockProp(prisma, "$transaction", async (cb: (tx: unknown) => Promise<unknown>) =>
       cb({
         $executeRaw: async () => 1,
-        membro: {
-          findUnique: async () => ({ idUser: "dono", idGrupo: "g1", funcao: Funcao.dono }),
-        },
         assinaturaPro: {
           findUnique: async () => null,
           create: async () => ({ id: "ass-1", status: StatusAssinaturaPro.PENDENTE }),
@@ -161,12 +166,147 @@ describe("assinaturaService.criarCheckout", () => {
     };
 
     await assert.rejects(
-      () => assinaturaService.criarCheckout("dono", "g1", "mensal"),
+      () => assinaturaService.criarCheckout("u1", "mensal"),
       (err: unknown) => err instanceof AppError && err.statusCode === 409,
     );
     assert.deepEqual(whereUpdateMany, {
-      idGrupo: "g1",
+      idUser: "u1",
       status: StatusAssinaturaPro.PENDENTE,
     });
+  });
+
+  it("preserva ATIVA quando webhook ativa antes de gravar providerCheckoutId", async () => {
+    process.env.ABACATEPAY_API_KEY = "ak_test";
+    process.env.ABACATEPAY_PRO_MONTHLY_PRODUCT_ID = "prod_m";
+    process.env.ABACATEPAY_RETURN_URL = "https://app.racha.test/retorno";
+    process.env.ABACATEPAY_COMPLETION_URL = "https://app.racha.test/ok";
+
+    let chamadaTx = 0;
+    mockProp(prisma, "$transaction", async (cb: (tx: unknown) => Promise<unknown>) => {
+      chamadaTx += 1;
+      if (chamadaTx === 1) {
+        return cb({
+          $executeRaw: async () => 1,
+          assinaturaPro: {
+            findUnique: async () => null,
+            create: async () => ({ id: "ass-1", status: StatusAssinaturaPro.PENDENTE }),
+          },
+        });
+      }
+      return cb({
+        $executeRaw: async () => 1,
+        assinaturaPro: {
+          updateMany: async () => ({ count: 0 }),
+          findUnique: async () => ({
+            status: StatusAssinaturaPro.ATIVA,
+            ciclo: CicloPlano.mensal,
+            valorCentavos: 490,
+            checkoutUrl: "https://pay.abacate.test/chk_1",
+          }),
+        },
+      });
+    });
+
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          success: true,
+          data: { id: "chk_1", url: "https://pay.abacate.test/chk_1", amount: 490 },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+
+    const res = await assinaturaService.criarCheckout("u1", "mensal");
+    assert.equal(res.status, StatusAssinaturaPro.ATIVA);
+  });
+});
+
+describe("assinaturaService.cancelarDoUsuario", () => {
+  afterEach(() => {
+    mockProp(prisma, "$transaction", origTx);
+    globalThis.fetch = origFetch;
+  });
+
+  it("cancela assinatura ATIVA do usuário na AbacatePay e atualiza status", async () => {
+    process.env.ABACATEPAY_API_KEY = "ak_test";
+    let cancelBody: string | null = null;
+    mockProp(prisma, "$transaction", async (cb: (tx: unknown) => Promise<unknown>) =>
+      cb({
+        $executeRaw: async () => 1,
+        assinaturaPro: {
+          findUnique: async () => ({
+            idUser: "u1",
+            status: StatusAssinaturaPro.ATIVA,
+            providerSubscriptionId: "sub_1",
+          }),
+          updateMany: async () => ({ count: 1 }),
+        },
+      }),
+    );
+    globalThis.fetch = async (_url, init) => {
+      cancelBody = typeof init?.body === "string" ? init.body : null;
+      return new Response(
+        JSON.stringify({ success: true, data: { id: "sub_1", status: "CANCELLED" } }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    };
+
+    const res = await assinaturaService.cancelarDoUsuario("u1");
+    assert.equal(cancelBody, JSON.stringify({ id: "sub_1" }));
+    assert.deepEqual(res, { status: StatusAssinaturaPro.CANCELADA });
+  });
+
+  it("bloqueia com 409 cancelamento de checkout ainda sem providerCheckoutId ou já ativado por webhook", async () => {
+    process.env.ABACATEPAY_API_KEY = "ak_test";
+    mockProp(prisma, "$transaction", async (cb: (tx: unknown) => Promise<unknown>) =>
+      cb({
+        $executeRaw: async () => 1,
+        assinaturaPro: {
+          findUnique: async () => ({
+            idUser: "u1",
+            status: StatusAssinaturaPro.PENDENTE,
+            providerCheckoutId: null,
+          }),
+        },
+      }),
+    );
+    await assert.rejects(
+      () => assinaturaService.cancelarDoUsuario("u1"),
+      (err: unknown) => err instanceof AppError && err.statusCode === 409,
+    );
+
+    let chamadaTx = 0;
+    mockProp(prisma, "$transaction", async (cb: (tx: unknown) => Promise<unknown>) => {
+      chamadaTx += 1;
+      if (chamadaTx === 1) {
+        return cb({
+          $executeRaw: async () => 1,
+          assinaturaPro: {
+            findUnique: async () => ({
+              idUser: "u1",
+              status: StatusAssinaturaPro.PENDENTE,
+              providerCheckoutId: "chk_1",
+            }),
+          },
+        });
+      }
+      return cb({
+        $executeRaw: async () => 1,
+        assinaturaPro: {
+          updateMany: async () => ({ count: 0 }),
+          findUnique: async () => ({ status: StatusAssinaturaPro.ATIVA }),
+        },
+      });
+    });
+    globalThis.fetch = async () =>
+      new Response(JSON.stringify({ success: true, data: { id: "chk_1" } }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+
+    await assert.rejects(
+      () => assinaturaService.cancelarDoUsuario("u1"),
+      (err: unknown) => err instanceof AppError && err.statusCode === 409,
+    );
   });
 });

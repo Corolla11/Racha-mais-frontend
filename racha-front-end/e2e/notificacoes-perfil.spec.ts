@@ -7,8 +7,14 @@ test.describe("Fluxos de notificações e perfil", () => {
 
     let lida = false;
 
-    await page.route("**/notificacoes", async (route) => {
-      if (route.request().method() === "GET") {
+    await page.route("**/notificacoes**", async (route) => {
+      const req = route.request();
+      const url = new URL(req.url());
+      if (
+        req.method() === "GET" &&
+        req.resourceType() !== "document" &&
+        url.pathname.endsWith("/notificacoes")
+      ) {
         await route.fulfill({
           status: 200,
           contentType: "application/json",
@@ -39,17 +45,16 @@ test.describe("Fluxos de notificações e perfil", () => {
 
     await page.route("**/notificacoes/notif-1/lida", async (route) => {
       lida = true;
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ ok: true }),
-      });
+      await route.fulfill({ status: 204, body: "" });
     });
 
     await page.goto("/notificacoes");
 
     await expect(page.getByText("Nova tarefa no grupo")).toBeVisible();
     await expect(page.getByText("Aluguel da casa foi adicionada.")).toBeVisible();
+    await page.getByRole("button", { name: "Marcar como lida" }).click();
+    await expect(page.getByRole("button", { name: "Marcar como lida" })).toHaveCount(0);
+    expect(lida).toBe(true);
   });
 
   test("exibe perfil do usuário autenticado", async ({ page }) => {
@@ -66,8 +71,10 @@ test.describe("Fluxos de notificações e perfil", () => {
     await page.goto("/perfil");
 
     await expect(page.getByText("Ana Silva")).toBeVisible();
-    await expect(
-      page.locator('input[value="ana@racha.test"]').or(page.getByText("ana@racha.test")),
-    ).toBeVisible();
+    await expect(page.getByLabel("Nome de Usuário (@handle)")).toBeDisabled();
+    const emailInput = page.locator('input[type="email"][value="ana@racha.test"]');
+    await expect(emailInput).toBeVisible();
+    await expect(emailInput).toBeDisabled();
+    await expect(page.getByText(/CPF/i)).toHaveCount(0);
   });
 });

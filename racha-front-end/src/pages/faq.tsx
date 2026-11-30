@@ -277,16 +277,16 @@ const SECOES: Secao[] = [
   {
     id: "planos",
     titulo: "Planos e Assinaturas",
-    descricao: "Conheça os recursos ilimitados para viagens frequentes e repúblicas.",
+    descricao: "Conheça os limites ampliados de grupos e membros do plano Pro.",
     icone: "workspace_premium",
     cores: "bg-primary-fixed-dim text-on-primary-fixed-variant",
     perguntas: [
       {
         id: "planos-pro",
         categoria: "plans",
-        pergunta: "Quais as vantagens dos planos Pro e Pro+?",
+        pergunta: "Quais as vantagens do plano Pro?",
         palavras:
-          "planos pro pro+ assinatura gratuito grupos ativos comprovantes exportação pdf excel ilimitado preço mensal anual",
+          "planos pro assinatura gratuito grupos ativos membros limite preço mensal anual",
         resposta: <PlanosResposta />,
       },
     ],
@@ -720,7 +720,7 @@ function PlanosResposta() {
       corSelo: "bg-surface-container-high text-on-surface-variant",
       preco: "R$ 0,00",
       periodo: "/mês",
-      itens: ["Até 2 grupos ativos simultâneos", "Até 10 membros por grupo", "Divisão igualitária de despesas e Pix"],
+      itens: ["Até 2 grupos ativos simultâneos", "Até 10 membros por grupo"],
       fundo: "bg-surface-container-low",
       acao: "Ver detalhes",
       destaque: false,
@@ -731,7 +731,11 @@ function PlanosResposta() {
       corSelo: "bg-primary-fixed text-primary",
       preco: "R$ 4,90",
       periodo: "/mês ou R$ 49,90/ano",
-      itens: ["Mais grupos e membros por grupo", "Divisão por participantes selecionados", "Comprovantes e organização completa"],
+      itens: [
+        "Até 5 grupos ativos simultâneos (+3 grupos)",
+        "Até 15 membros por grupo (+5 membros)",
+        "Aplicado automaticamente a todos os grupos em que você é dono",
+      ],
       fundo: "bg-surface-container",
       acao: "Conhecer o Pro",
       destaque: true,
@@ -741,8 +745,8 @@ function PlanosResposta() {
   return (
     <>
       <p>
-        O plano {forte("Gratuito")} já oferece criação de grupos e divisão padrão. Para quem precisa de mais poder de
-        organização, oferecemos:
+        O plano {forte("Gratuito")} permite criar até 2 grupos ativos com até 10 membros cada. Com a assinatura{" "}
+        {forte("Pro")} na sua conta, você amplia esses limites em todos os grupos em que é dono:
       </p>
       <div className="grid grid-cols-1 gap-space-sm md:grid-cols-2">
         {planos.map((plano) => (

@@ -154,8 +154,7 @@ CREATE TABLE "chave_pix" (
 -- CreateTable
 CREATE TABLE "assinatura_pro" (
     "id" TEXT NOT NULL,
-    "idGrupo" TEXT NOT NULL,
-    "idUser" TEXT,
+    "idUser" TEXT NOT NULL,
     "ciclo" "CicloPlano" NOT NULL,
     "status" "StatusAssinaturaPro" NOT NULL DEFAULT 'PENDENTE',
     "valorCentavos" INTEGER NOT NULL,
@@ -236,6 +235,9 @@ CREATE INDEX "tarefa_idUser_idx" ON "tarefa"("idUser");
 CREATE INDEX "tarefa_idUser_idGrupo_idx" ON "tarefa"("idUser", "idGrupo");
 
 -- CreateIndex
+CREATE INDEX "tarefa_dataFinal_idx" ON "tarefa"("dataFinal");
+
+-- CreateIndex
 CREATE INDEX "parte_idUser_idx" ON "parte"("idUser");
 
 -- CreateIndex
@@ -251,7 +253,7 @@ CREATE UNIQUE INDEX "chave_pix_chave_key" ON "chave_pix"("chave");
 CREATE INDEX "chave_pix_idUser_idx" ON "chave_pix"("idUser");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "assinatura_pro_idGrupo_key" ON "assinatura_pro"("idGrupo");
+CREATE UNIQUE INDEX "assinatura_pro_idUser_key" ON "assinatura_pro"("idUser");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "assinatura_pro_providerCheckoutId_key" ON "assinatura_pro"("providerCheckoutId");
@@ -311,10 +313,7 @@ ALTER TABLE "parte" ADD CONSTRAINT "parte_idTarefa_fkey" FOREIGN KEY ("idTarefa"
 ALTER TABLE "chave_pix" ADD CONSTRAINT "chave_pix_idUser_fkey" FOREIGN KEY ("idUser") REFERENCES "user"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "assinatura_pro" ADD CONSTRAINT "assinatura_pro_idGrupo_fkey" FOREIGN KEY ("idGrupo") REFERENCES "grupo"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "assinatura_pro" ADD CONSTRAINT "assinatura_pro_idUser_fkey" FOREIGN KEY ("idUser") REFERENCES "user"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE "assinatura_pro" ADD CONSTRAINT "assinatura_pro_idUser_fkey" FOREIGN KEY ("idUser") REFERENCES "user"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "notificacao" ADD CONSTRAINT "notificacao_idUser_fkey" FOREIGN KEY ("idUser") REFERENCES "user"("id") ON DELETE CASCADE ON UPDATE CASCADE;

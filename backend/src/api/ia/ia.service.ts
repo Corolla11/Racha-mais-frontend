@@ -45,9 +45,8 @@ export const iaService = {
 
     const ai = new GoogleGenAI({ apiKey });
     let response: Awaited<ReturnType<typeof ai.models.generateContent>>;
-    let timeoutId: ReturnType<typeof setTimeout> | undefined;
     try {
-      const requisicao = ai.models.generateContent({
+      response = await ai.models.generateContent({
         model: "gemini-3.8-flash",
         contents: [
           "Crie um rascunho editável de um grupo para organizar despesas compartilhadas. " +
@@ -65,13 +64,6 @@ export const iaService = {
           temperature: 0.4,
         },
       });
-      const tempoEsgotado = new Promise<never>((_, reject) => {
-        timeoutId = setTimeout(
-          () => reject(new AppError(504, "O Gemini demorou demais para responder")),
-          15_000,
-        );
-      });
-      response = await Promise.race([requisicao, tempoEsgotado]);
     } catch (error) {
       if (error instanceof AppError) throw error;
       if (
@@ -82,8 +74,6 @@ export const iaService = {
       }
       console.error("Falha ao gerar rascunho com Gemini", error);
       throw new AppError(502, "Não foi possível gerar o rascunho com o Gemini");
-    } finally {
-      if (timeoutId) clearTimeout(timeoutId);
     }
 
     if (!response.text) {

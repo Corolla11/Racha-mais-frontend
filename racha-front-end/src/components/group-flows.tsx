@@ -1,5 +1,5 @@
 import { initialGroupSettings, type GroupSettings } from "../lib/group-design";
-import { useEffect, useImperativeHandle, useState, type Dispatch, type Ref, type SetStateAction } from "react";
+import { useImperativeHandle, useState, type Dispatch, type Ref, type SetStateAction } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ApiError, apiRequest } from "../lib/api";
 import { ENDPOINTS } from "../lib/endpoints";
@@ -20,6 +20,8 @@ interface Props {
   currentUserId?: string;
   adminName?: string;
   parteIds?: Record<string, string>;
+  parteValores?: Record<string, number>;
+  initialMembers?: Member[];
   taskEvents: Activity[];
   tasks: DadosTarefa[];
   name: string;
@@ -37,6 +39,8 @@ export default function GroupFlows({
   currentUserId = "",
   adminName,
   parteIds = {},
+  parteValores = {},
+  initialMembers,
   taskEvents,
   tasks,
   name,
@@ -52,13 +56,20 @@ export default function GroupFlows({
   const [view, setView] = useState<"payments" | "members" | "edit" | "close" | "leave" | null>(null);
   const [tab, setTab] = useState("tasks");
   const [members, setMembers] = useState<Member[]>(() =>
-    (tasks[0]?.participantes ?? []).map((p) => ({
-      id: p.id,
-      nome: p.nome,
-      admin: p.id === currentUserId,
-      active: true,
-    })),
+    initialMembers?.length
+      ? initialMembers
+      : (tasks[0]?.participantes ?? []).map((p) => ({
+          id: p.id,
+          nome: p.nome,
+          admin: p.id === currentUserId,
+          active: true,
+        })),
   );
+  const [prevInitialMembers, setPrevInitialMembers] = useState(initialMembers);
+  if (initialMembers && initialMembers !== prevInitialMembers) {
+    setPrevInitialMembers(initialMembers);
+    if (initialMembers.length > 0) setMembers(initialMembers);
+  }
   const [events, setEvents] = useState<Activity[]>([]);
   const [selected, setSelected] = useState("");
   useImperativeHandle(
@@ -82,29 +93,6 @@ export default function GroupFlows({
     isImage: boolean;
   } | null>(null);
 
-  useEffect(() => {
-    if (!idGrupo) return;
-    let ativo = true;
-    apiRequest<{ idUser: string; funcao: "dono" | "membro"; user: { id: string; name: string } }[]>(
-      ENDPOINTS.grupos.membros(idGrupo),
-    )
-      .then((lista) => {
-        if (!ativo || lista.length === 0) return;
-        setMembers(
-          lista.map((m) => ({
-            id: m.idUser,
-            nome: m.user.name,
-            admin: m.funcao === "dono",
-            active: true,
-          })),
-        );
-      })
-      .catch(() => {});
-    return () => {
-      ativo = false;
-    };
-  }, [idGrupo]);
-
   const entries = tasks.flatMap((task) => {
     const participants = task.participantes.filter((p) => p.selecionado);
     return task.possuiDespesa
@@ -117,7 +105,7 @@ export default function GroupFlows({
             key,
             task,
             person,
-            amount: share(task.valorTotal, participants.length, index),
+            amount: parteValores[key] ?? share(task.valorTotal, participants.length, index),
             payment,
           };
         })

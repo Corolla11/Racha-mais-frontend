@@ -45,6 +45,6 @@ export function PublicOnlyRoute() {
   const { user, isLoading } = useAuth();
 
   if (isLoading) return <LoadingSession />;
-  if (user) return <Navigate to="/home" replace />;
+  if (user) return <Navigate to="/meus-grupos" replace />;
   return <Outlet />;
 }

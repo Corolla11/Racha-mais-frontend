@@ -121,15 +121,20 @@ export function iconeTarefa(titulo: string) {
   return "task_alt";
 }
 
-export function cotasDaTarefa(tarefa: DadosTarefa, payments: Record<string, Payment>): Cota[] {
+export function cotasDaTarefa(
+  tarefa: DadosTarefa,
+  payments: Record<string, Payment>,
+  parteValores?: Record<string, number>,
+): Cota[] {
   if (!tarefa.possuiDespesa) return [];
   const selecionados = tarefa.participantes.filter((p) => p.selecionado);
   return selecionados.map((pessoa, index) => {
-    const pagamento = payments[`${tarefa.id}:${pessoa.id}`];
+    const key = `${tarefa.id}:${pessoa.id}`;
+    const pagamento = payments[key];
     return {
       tarefa,
       pessoa,
-      valor: share(tarefa.valorTotal, selecionados.length, index),
+      valor: parteValores?.[key] ?? share(tarefa.valorTotal, selecionados.length, index),
       pago: pagamento?.status === "confirmado" || (!pagamento && pessoa.id === tarefa.pagadorId),
     };
   });
@@ -139,23 +144,26 @@ export function converterParaVisualizacao(
   dados: DadosTarefa,
   payments: Record<string, Payment>,
   groupLabel: string,
+  parteValores?: Record<string, number>,
 ): Tarefa {
   const participantesSelecionados = dados.participantes.filter((p) => p.selecionado);
-  const participantes: ParticipanteVisualizacao[] = participantesSelecionados.map((p, index) => ({
-    id: p.id,
-    nome: p.nome,
-    iniciais: initials(p.nome),
-    funcao: p.id === dados.responsavelId ? "Responsável" : "Participante",
-    cor: corAvatar(p.id, dados.participantes),
-    valorPago:
-      dados.possuiDespesa && (payments[`${dados.id}:${p.id}`]?.status === "confirmado" || (!payments[`${dados.id}:${p.id}`] && p.id === dados.pagadorId))
-        ? share(dados.valorTotal, participantesSelecionados.length, index)
+  const participantes: ParticipanteVisualizacao[] = participantesSelecionados.map((p, index) => {
+    const key = `${dados.id}:${p.id}`;
+    const quitado =
+      dados.possuiDespesa &&
+      (payments[key]?.status === "confirmado" || (!payments[key] && p.id === dados.pagadorId));
+    return {
+      id: p.id,
+      nome: p.nome,
+      iniciais: initials(p.nome),
+      funcao: p.id === dados.responsavelId ? "Responsável" : "Participante",
+      cor: corAvatar(p.id, dados.participantes),
+      valorPago: quitado
+        ? parteValores?.[key] ?? share(dados.valorTotal, participantesSelecionados.length, index)
         : 0,
-    statusPagamento:
-      dados.possuiDespesa && (payments[`${dados.id}:${p.id}`]?.status === "confirmado" || (!payments[`${dados.id}:${p.id}`] && p.id === dados.pagadorId))
-        ? "pago"
-        : "pendente",
-  }));
+      statusPagamento: quitado ? "pago" : "pendente",
+    };
+  });
 
   return {
     id: dados.id,
@@ -215,6 +223,7 @@ export function mapearTarefasDoGrupo(
 ) {
   const novosPagamentos: Record<string, Payment> = {};
   const novasPartes: Record<string, string> = {};
+  const novosValores: Record<string, number> = {};
 
   const mapeadas: DadosTarefa[] = detalhes.map((t) => {
     const valor = t.valorTotal != null ? Number(t.valorTotal) : 0;
@@ -229,6 +238,8 @@ export function mapearTarefasDoGrupo(
       if (p.idUser) {
         const key = `${t.id}:${p.idUser}`;
         novasPartes[key] = p.id;
+        const valorParte = Number(p.valor);
+        if (Number.isFinite(valorParte)) novosValores[key] = valorParte;
         const extras: Pick<Payment, "receiptKey" | "receiptName" | "reason"> = {
           ...(p.comprovanteKey ? { receiptKey: p.comprovanteKey } : {}),
           ...(p.comprovanteNome ? { receiptName: p.comprovanteNome } : {}),
@@ -264,5 +275,5 @@ export function mapearTarefasDoGrupo(
     };
   });
 
-  return { mapeadas, novosPagamentos, novasPartes };
+  return { mapeadas, novosPagamentos, novasPartes, novosValores };
 }

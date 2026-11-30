@@ -118,7 +118,7 @@ export default function Cadastro() {
           },
         });
       } else {
-        navigate(destino ?? "/home", { replace: true });
+        navigate(destino ?? "/meus-grupos", { replace: true });
       }
     } catch (error) {
       setErro(
@@ -141,7 +141,7 @@ export default function Cadastro() {
         <div className="absolute -bottom-24 -right-24 w-96 h-96 bg-on-primary-container/10 rounded-full blur-3xl pointer-events-none" />
 
         {/* Marca */}
-        <Link to="/apresentacao" className="inline-flex items-center gap-3 relative z-10 w-fit min-h-11" aria-label="Racha+, página inicial">
+        <Link to="/" className="inline-flex items-center gap-3 relative z-10 w-fit min-h-11" aria-label="Racha+, página inicial">
           <BrandMark size={44} className="rounded-xl shadow-md" />
           <div className="flex flex-col">
             <span className="font-display text-headline-sm text-on-primary tracking-tight font-extrabold flex items-center">
@@ -224,7 +224,7 @@ export default function Cadastro() {
       {/* PAINEL DIREITO — formulário */}
       <main className="w-full md:w-1/2 flex-1 bg-surface-container-lowest flex items-center justify-center p-6 sm:p-10 md:p-14 lg:p-16">
         <div className="w-full max-w-[480px] flex flex-col justify-center py-4">
-          <Link to="/apresentacao" className="md:hidden mb-6 inline-flex items-center min-h-11 w-fit" aria-label="Racha+, página inicial">
+          <Link to="/" className="md:hidden mb-6 inline-flex items-center min-h-11 w-fit" aria-label="Racha+, página inicial">
             <BrandLogo />
           </Link>
 

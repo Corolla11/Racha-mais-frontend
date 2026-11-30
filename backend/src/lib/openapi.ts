@@ -22,6 +22,44 @@ const paramId = (name: string, description: string) => ({
 const resOk = (description = "Sucesso") => ({ "200": { description } });
 const resCreated = (description = "Criado") => ({ "201": { description } });
 const resNoContent = (description = "Sem conteúdo") => ({ "204": { description } });
+const resConflict = (description: string) => ({ "409": { description } });
+
+const STATUS_ANDAMENTO_ENUM = [
+  "AGENDADA",
+  "EM_ANDAMENTO",
+  "FINALIZADA",
+  "ATRASADA",
+  "CANCELADA",
+] as const;
+
+const TIPO_TAREFA_ENUM = [
+  "comum",
+  "contribuinte",
+  "meta",
+  "recorrente",
+] as const;
+
+const TIPO_CHAVE_ENUM = ["telefone", "cpf", "email", "aleatoria"] as const;
+
+const VALOR_PARTE_SCHEMA = {
+  oneOf: [
+    { type: "string", example: "50.00" },
+    { type: "number", example: 50 },
+  ],
+};
+
+const PARTES_SYNC_SCHEMA = {
+  type: "array",
+  items: {
+    type: "object",
+    required: ["idUser", "valor"],
+    properties: {
+      idUser: { type: "string" },
+      valor: { type: "string", example: "50.00" },
+      descricao: { type: "string" },
+    },
+  },
+};
 
 export const openApiSpec = {
   openapi: "3.1.0",
@@ -48,7 +86,14 @@ export const openApiSpec = {
         }),
         responses: resOk(),
       },
-      delete: { tags: ["Usuários"], summary: "Desativar própria conta", responses: resNoContent() },
+      delete: {
+        tags: ["Usuários"],
+        summary: "Desativar própria conta",
+        responses: {
+          ...resNoContent(),
+          ...resConflict("Assinatura Pro ativa/pendente ou único dono ativo de grupo aberto"),
+        },
+      },
     },
     "/users/{id}": {
       get: {
@@ -79,7 +124,12 @@ export const openApiSpec = {
           },
           ["tipo", "contentType", "sizeBytes"],
         ),
-        responses: resOk(),
+        responses: {
+          ...resOk(),
+          "400": { description: "Tipo MIME, tamanho (> 5 MB) ou idParte inválido" },
+          "403": { description: "Sem permissão para enviar comprovante desta parte" },
+          "503": { description: "Armazenamento S3 não configurado" },
+        },
       },
     },
     "/grupos": {
@@ -91,7 +141,10 @@ export const openApiSpec = {
           { nome: { type: "string" }, descricao: { type: "string" } },
           ["nome"],
         ),
-        responses: resCreated(),
+        responses: {
+          ...resCreated(),
+          ...resConflict("Limite de grupos ativos atingido (2 Grátis / 5 Pro)"),
+        },
       },
     },
     "/grupos/{id}": {
@@ -112,7 +165,10 @@ export const openApiSpec = {
         tags: ["Grupos"],
         summary: "Excluir grupo",
         parameters: [paramId("id", "ID do grupo")],
-        responses: resNoContent(),
+        responses: {
+          ...resNoContent(),
+          ...resConflict("Grupo possui cobranças/partes vinculadas"),
+        },
       },
     },
     "/grupos/{id}/encerrar": {
@@ -120,7 +176,10 @@ export const openApiSpec = {
         tags: ["Grupos"],
         summary: "Encerrar grupo (somente leitura)",
         parameters: [paramId("id", "ID do grupo")],
-        responses: resOk(),
+        responses: {
+          ...resOk(),
+          ...resConflict("Existem tarefas abertas ou partes pendentes"),
+        },
       },
     },
     "/grupos/{idGrupo}/membros": {
@@ -135,7 +194,10 @@ export const openApiSpec = {
         summary: "Adicionar membro por idUser ou email",
         parameters: [paramId("idGrupo", "ID do grupo")],
         requestBody: jsonBody({ idUser: { type: "string" }, email: { type: "string" } }),
-        responses: resCreated(),
+        responses: {
+          ...resCreated(),
+          ...resConflict("Limite de membros atingido (10 Grátis / 15 Pro), já é membro, conta desativada ou grupo encerrado"),
+        },
       },
     },
     "/grupos/{idGrupo}/membros/{idUser}": {
@@ -150,7 +212,10 @@ export const openApiSpec = {
         tags: ["Membros"],
         summary: "Remover membro ou sair do grupo",
         parameters: [paramId("idGrupo", "ID do grupo"), paramId("idUser", "ID do usuário")],
-        responses: resNoContent(),
+        responses: {
+          ...resNoContent(),
+          ...resConflict("Único dono ativo do grupo ou membro possui tarefas/partes vinculadas"),
+        },
       },
     },
     "/grupos/{idGrupo}/convites": {
@@ -198,14 +263,14 @@ export const openApiSpec = {
         summary: "Listar tarefas (filtros opcionais: idGrupo, tipoTarefa, statusAndamento)",
         parameters: [
           { name: "idGrupo", in: "query", schema: { type: "string" } },
-          { name: "tipoTarefa", in: "query", schema: { type: "string" } },
-          { name: "statusAndamento", in: "query", schema: { type: "string" } },
+          { name: "tipoTarefa", in: "query", schema: { type: "string", enum: TIPO_TAREFA_ENUM } },
+          { name: "statusAndamento", in: "query", schema: { type: "string", enum: STATUS_ANDAMENTO_ENUM } },
         ],
         responses: resOk(),
       },
       post: {
         tags: ["Tarefas"],
-        summary: "Criar tarefa",
+        summary: "Criar tarefa (com criação atômica opcional de partes)",
         requestBody: jsonBody(
           {
             idGrupo: { type: "string" },
@@ -214,11 +279,16 @@ export const openApiSpec = {
             valorTotal: { type: "number" },
             dataInicio: { type: "string", format: "date-time" },
             dataFinal: { type: "string", format: "date-time" },
-            tipoTarefa: { type: "string", enum: ["comum", "contribuinte", "meta", "recorrente"] },
+            tipoTarefa: { type: "string", enum: TIPO_TAREFA_ENUM },
+            statusAndamento: { type: "string", enum: STATUS_ANDAMENTO_ENUM },
+            partes: PARTES_SYNC_SCHEMA,
           },
           ["idGrupo", "nome", "dataInicio", "dataFinal", "tipoTarefa"],
         ),
-        responses: resCreated(),
+        responses: {
+          ...resCreated(),
+          ...resConflict("Soma das partes ultrapassa valorTotal ou grupo encerrado"),
+        },
       },
     },
     "/tarefas/{id}": {
@@ -238,26 +308,23 @@ export const openApiSpec = {
           valorTotal: { type: "number" },
           dataInicio: { type: "string", format: "date-time" },
           dataFinal: { type: "string", format: "date-time" },
-          statusAndamento: { type: "string" },
-          partes: {
-            type: "array",
-            items: {
-              type: "object",
-              properties: {
-                idUser: { type: "string" },
-                valor: { type: "string", example: "50.00" },
-                descricao: { type: "string" },
-              },
-            },
-          },
+          tipoTarefa: { type: "string", enum: TIPO_TAREFA_ENUM },
+          statusAndamento: { type: "string", enum: STATUS_ANDAMENTO_ENUM },
+          partes: PARTES_SYNC_SCHEMA,
         }),
-        responses: resOk(),
+        responses: {
+          ...resOk(),
+          ...resConflict("Soma das partes > valorTotal ou tentativa de editar valor/remover parte que não está AGENDADA"),
+        },
       },
       delete: {
         tags: ["Tarefas"],
         summary: "Excluir tarefa",
         parameters: [paramId("id", "ID da tarefa")],
-        responses: resNoContent(),
+        responses: {
+          ...resNoContent(),
+          ...resConflict("Tarefa possui partes em EM_ANDAMENTO/FINALIZADA ou grupo encerrado"),
+        },
       },
     },
     "/tarefas/{idTarefa}/partes": {
@@ -272,10 +339,13 @@ export const openApiSpec = {
         summary: "Criar parte/cota na tarefa",
         parameters: [paramId("idTarefa", "ID da tarefa")],
         requestBody: jsonBody(
-          { idUser: { type: "string" }, descricao: { type: "string" }, valor: { type: "string" } },
+          { idUser: { type: "string" }, descricao: { type: "string" }, valor: VALOR_PARTE_SCHEMA },
           ["idUser", "valor"],
         ),
-        responses: resCreated(),
+        responses: {
+          ...resCreated(),
+          ...resConflict("Soma das partes > valorTotal, parte duplicada ou grupo encerrado"),
+        },
       },
     },
     "/partes/{id}": {
@@ -287,23 +357,30 @@ export const openApiSpec = {
       },
       patch: {
         tags: ["Partes"],
-        summary: "Atualizar parte (status, comprovanteKey, comprovanteNome, motivoContestacao)",
+        summary: "Atualizar parte (devedor só informa EM_ANDAMENTO/comprovante; gestor confirma, contesta ou edita parte AGENDADA)",
         parameters: [paramId("id", "ID da parte")],
         requestBody: jsonBody({
           descricao: { type: "string" },
-          valor: { type: "string" },
-          status: { type: "string" },
+          valor: VALOR_PARTE_SCHEMA,
+          status: { type: "string", enum: STATUS_ANDAMENTO_ENUM },
           comprovanteKey: { type: ["string", "null"] },
           comprovanteNome: { type: ["string", "null"] },
           motivoContestacao: { type: ["string", "null"] },
         }),
-        responses: resOk(),
+        responses: {
+          ...resOk(),
+          "403": { description: "Devedor tentando definir status diferente de EM_ANDAMENTO ou editar valor/contestação" },
+          ...resConflict("Parte já FINALIZADA/CANCELADA para o devedor ou alteração de valor fora de AGENDADA"),
+        },
       },
       delete: {
         tags: ["Partes"],
         summary: "Excluir parte",
         parameters: [paramId("id", "ID da parte")],
-        responses: resNoContent(),
+        responses: {
+          ...resNoContent(),
+          ...resConflict("Parte não está AGENDADA ou grupo encerrado"),
+        },
       },
     },
     "/partes/{id}/comprovante": {
@@ -315,13 +392,21 @@ export const openApiSpec = {
       },
     },
     "/chaves-pix": {
-      get: { tags: ["Chaves Pix"], summary: "Listar chaves Pix visíveis", responses: resOk() },
+      get: {
+        tags: ["Chaves Pix"],
+        summary: "Listar chaves Pix visíveis",
+        parameters: [
+          { name: "idUser", in: "query", schema: { type: "string" } },
+          { name: "tipoChave", in: "query", schema: { type: "string", enum: TIPO_CHAVE_ENUM } },
+        ],
+        responses: resOk(),
+      },
       post: {
         tags: ["Chaves Pix"],
         summary: "Cadastrar chave Pix",
         requestBody: jsonBody(
           {
-            tipoChave: { type: "string", enum: ["telefone", "cpf", "email", "aleatoria"] },
+            tipoChave: { type: "string", enum: TIPO_CHAVE_ENUM },
             chave: { type: "string" },
           },
           ["tipoChave", "chave"],
@@ -340,7 +425,7 @@ export const openApiSpec = {
         tags: ["Chaves Pix"],
         summary: "Atualizar chave Pix",
         parameters: [paramId("id", "ID da chave Pix")],
-        requestBody: jsonBody({ tipoChave: { type: "string" }, chave: { type: "string" } }),
+        requestBody: jsonBody({ tipoChave: { type: "string", enum: TIPO_CHAVE_ENUM }, chave: { type: "string" } }),
         responses: resOk(),
       },
       delete: {
@@ -351,7 +436,16 @@ export const openApiSpec = {
       },
     },
     "/notificacoes": {
-      get: { tags: ["Notificações"], summary: "Listar notificações do usuário", responses: resOk() },
+      get: {
+        tags: ["Notificações"],
+        summary: "Listar notificações do usuário",
+        parameters: [
+          { name: "naoLidas", in: "query", schema: { type: "string", enum: ["true", "false"] } },
+          { name: "pagina", in: "query", schema: { type: "integer", minimum: 1, default: 1 } },
+          { name: "limite", in: "query", schema: { type: "integer", minimum: 1, maximum: 100, default: 20 } },
+        ],
+        responses: resOk(),
+      },
     },
     "/notificacoes/preferencias": {
       put: {
@@ -375,29 +469,48 @@ export const openApiSpec = {
     "/planos": {
       get: { tags: ["Assinaturas"], summary: "Listar planos Pro disponíveis", responses: resOk() },
     },
-    "/assinaturas/grupos/{idGrupo}": {
+    "/assinaturas/me": {
       get: {
         tags: ["Assinaturas"],
-        summary: "Consultar assinatura Pro do grupo",
-        parameters: [paramId("idGrupo", "ID do grupo")],
+        summary: "Consultar assinatura Pro e limites do usuário autenticado",
         responses: resOk(),
       },
     },
-    "/assinaturas/grupos/{idGrupo}/pro/checkout": {
+    "/assinaturas/pro/checkout": {
       post: {
         tags: ["Assinaturas"],
-        summary: "Criar checkout Pro na AbacatePay",
-        parameters: [paramId("idGrupo", "ID do grupo")],
+        summary: "Criar checkout Pro na AbacatePay para o usuário autenticado",
         requestBody: jsonBody({ ciclo: { type: "string", enum: ["mensal", "anual"] } }, ["ciclo"]),
-        responses: resCreated(),
+        responses: {
+          ...resCreated(),
+          ...resConflict("Assinatura já ativa ou divergência de preço no provedor"),
+        },
       },
     },
-    "/assinaturas/grupos/{idGrupo}/cancel": {
+    "/assinaturas/cancel": {
       post: {
         tags: ["Assinaturas"],
-        summary: "Cancelar assinatura/checkout Pro do grupo",
-        parameters: [paramId("idGrupo", "ID do grupo")],
-        responses: resOk(),
+        summary: "Cancelar assinatura/checkout Pro do usuário autenticado",
+        responses: {
+          ...resOk(),
+          ...resConflict("Estado da assinatura não permite cancelamento"),
+        },
+      },
+    },
+    "/webhooks/abacatepay": {
+      post: {
+        tags: ["Assinaturas"],
+        summary: "Receber webhook da AbacatePay (validação de secret + HMAC-SHA256)",
+        parameters: [
+          { name: "webhookSecret", in: "query", required: true, schema: { type: "string" } },
+          { name: "X-Webhook-Signature", in: "header", required: true, schema: { type: "string" } },
+        ],
+        responses: {
+          ...resOk("Evento processado"),
+          "400": { description: "Corpo ou JSON inválido" },
+          "401": { description: "Secret ou assinatura HMAC inválida" },
+          ...resConflict("Checkout pendente ainda não persistido para retry"),
+        },
       },
     },
     "/ia/grupos/rascunho": {

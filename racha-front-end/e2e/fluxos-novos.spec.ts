@@ -12,7 +12,7 @@ const GRUPO_MOCK = {
   id: "grupo-1",
   nome: "Churrasco S3",
   descricao: "Teste E2E",
-  idDono: USUARIO_PADRAO.id,
+  encerradoEm: null,
   createdAt: "2026-01-10T00:00:00.000Z",
   membros: [
     {
@@ -199,6 +199,7 @@ test.describe("Fluxos novos (comprovante S3, BR Code, sync de partes, convite e 
     await expect(page).toHaveURL(/\/grupo\/grupo-1$/);
 
     let avatarPatchBody: Record<string, unknown> | null = null;
+    let avatarAtual: string | null = null;
     await page.route("**/uploads/presign", async (route) => {
       await route.fulfill({
         status: 200,
@@ -215,12 +216,13 @@ test.describe("Fluxos novos (comprovante S3, BR Code, sync de partes, convite e 
     await page.route("**/users/me", async (route) => {
       if (route.request().method() === "PATCH") {
         avatarPatchBody = route.request().postDataJSON() as Record<string, unknown>;
+        avatarAtual = (avatarPatchBody.image as string | null) ?? null;
         await route.fulfill({
           status: 200,
           contentType: "application/json",
           body: JSON.stringify({
             ...USUARIO_PADRAO,
-            image: "avatares/user-1/avatar.webp",
+            image: avatarAtual,
             createdAt: "2026-01-01T00:00:00.000Z",
             chavesPix: [],
           }),
@@ -232,6 +234,7 @@ test.describe("Fluxos novos (comprovante S3, BR Code, sync de partes, convite e 
         contentType: "application/json",
         body: JSON.stringify({
           ...USUARIO_PADRAO,
+          image: avatarAtual,
           createdAt: "2026-01-01T00:00:00.000Z",
           chavesPix: [],
         }),

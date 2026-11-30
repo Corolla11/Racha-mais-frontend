@@ -7,6 +7,7 @@ import { useAuth } from "../auth/auth-context";
 import { ApiError, apiRequest } from "../lib/api";
 import { ENDPOINTS } from "../lib/endpoints";
 import GroupFlows, { type GroupFlowControl, type Activity } from "../components/group-flows";
+import type { Member } from "../components/group-members-modal";
 import { initials, money, share, type Payment } from "../lib/finance";
 import {
   converterParaVisualizacao,
@@ -68,7 +69,9 @@ export default function Grupo({ memberMode: initialMemberMode = false }: { membe
   const [memberMode, setMemberMode] = useState(initialMemberMode);
   const [participantesAtuais, setParticipantesAtuais] =
     useState<ParticipanteTarefa[]>([]);
+  const [membrosGrupo, setMembrosGrupo] = useState<Member[]>([]);
   const [parteIds, setParteIds] = useState<Record<string, string>>({});
+  const [parteValores, setParteValores] = useState<Record<string, number>>({});
   const [groupName, setGroupName] = useState(estado?.nomeGrupo || "Grupo");
   const [adminName, setAdminName] = useState("");
   const [closed, setClosed] = useState(false);
@@ -108,6 +111,14 @@ export default function Grupo({ memberMode: initialMemberMode = false }: { membe
           selecionado: true,
         }));
         setParticipantesAtuais(listaParticipantes);
+        setMembrosGrupo(
+          grupo.membros.map((m) => ({
+            id: m.idUser,
+            nome: m.user.name,
+            admin: m.funcao === "dono",
+            active: true,
+          })),
+        );
 
         const meuMembro = grupo.membros.find((m) => m.idUser === user?.id);
         if (meuMembro) {
@@ -119,13 +130,14 @@ export default function Grupo({ memberMode: initialMemberMode = false }: { membe
         );
         if (!ativo) return;
 
-        const { mapeadas, novosPagamentos, novasPartes } = mapearTarefasDoGrupo(
+        const { mapeadas, novosPagamentos, novasPartes, novosValores } = mapearTarefasDoGrupo(
           detalhes,
           listaParticipantes,
           currentUserId,
         );
 
         setParteIds(novasPartes);
+        setParteValores(novosValores);
         setPayments(novosPagamentos);
         setTarefas(mapeadas);
       } catch (err) {
@@ -145,7 +157,7 @@ export default function Grupo({ memberMode: initialMemberMode = false }: { membe
     tarefas.find((t) => t.id === tarefaSelecionadaId) ?? null;
 
   const tarefaVisualizacao = tarefaSelecionada
-    ? converterParaVisualizacao(tarefaSelecionada, payments, groupName)
+    ? converterParaVisualizacao(tarefaSelecionada, payments, groupName, parteValores)
     : null;
 
   const totalDespesas = tarefas.reduce(
@@ -156,7 +168,7 @@ export default function Grupo({ memberMode: initialMemberMode = false }: { membe
   const tarefasComDespesa = tarefas.filter((t) => t.possuiDespesa).length;
 
   // Cotas de todas as tarefas com despesa.
-  const cotas = tarefas.flatMap((tarefa) => cotasDaTarefa(tarefa, payments));
+  const cotas = tarefas.flatMap((tarefa) => cotasDaTarefa(tarefa, payments, parteValores));
   const totalRateado = somar(cotas.map((c) => c.valor));
   const totalQuitado = somar(cotas.filter((c) => c.pago).map((c) => c.valor));
   const totalFaltante = Math.max(somar([totalRateado, -totalQuitado]), 0);
@@ -234,8 +246,23 @@ export default function Grupo({ memberMode: initialMemberMode = false }: { membe
       const dataInicio = dataFinal > agora ? agora : new Date(dataFinal.getTime() - 3600_000);
 
       try {
+        const valorNovo = atualizada.possuiDespesa ? atualizada.valorTotal : 0;
+        const selecionados = atualizada.possuiDespesa && valorNovo > 0
+          ? atualizada.participantes.filter((p) => p.selecionado)
+          : [];
+        const partesPayload = selecionados
+          .map((p, i) => ({
+            idUser: p.id,
+            descricao: `Cota: ${atualizada.titulo}`,
+            valor: share(valorNovo, selecionados.length, i).toFixed(2),
+          }))
+          .filter((p) => Number(p.valor) > 0);
+
         if (creating) {
-          const criada = await apiRequest<{ id: string }>(ENDPOINTS.tarefas.base, {
+          const criada = await apiRequest<{
+            id: string;
+            partes?: { id: string; idUser: string | null; valor?: string | number }[];
+          }>(ENDPOINTS.tarefas.base, {
             method: "POST",
             body: {
               idGrupo,
@@ -246,49 +273,28 @@ export default function Grupo({ memberMode: initialMemberMode = false }: { membe
               dataFinal: dataFinal.toISOString(),
               tipoTarefa: atualizada.possuiDespesa ? "contribuinte" : "comum",
               statusAndamento: atualizada.concluida ? "FINALIZADA" : "AGENDADA",
+              ...(partesPayload.length > 0 ? { partes: partesPayload } : {}),
             },
           });
           idFinal = criada.id;
 
-          if (atualizada.possuiDespesa && atualizada.valorTotal > 0) {
-            const selecionados = atualizada.participantes.filter((p) => p.selecionado);
-            const novasPartes: Record<string, string> = {};
-            for (let i = 0; i < selecionados.length; i++) {
-              const cota = share(atualizada.valorTotal, selecionados.length, i);
-              if (cota > 0) {
-                const parte = await apiRequest<{ id: string }>(
-                  ENDPOINTS.tarefas.partes(idFinal),
-                  {
-                    method: "POST",
-                    body: {
-                      idUser: selecionados[i].id,
-                      descricao: `Cota: ${atualizada.titulo}`,
-                      valor: cota.toFixed(2),
-                    },
-                  },
-                );
-                novasPartes[`${idFinal}:${selecionados[i].id}`] = parte.id;
-              }
-            }
-            if (Object.keys(novasPartes).length > 0) {
-              setParteIds((old) => ({ ...old, ...novasPartes }));
+          const novasPartes: Record<string, string> = {};
+          const novosValores: Record<string, number> = {};
+          for (const p of criada.partes ?? []) {
+            if (p.idUser) {
+              const key = `${idFinal}:${p.idUser}`;
+              novasPartes[key] = p.id;
+              const v = Number(p.valor);
+              if (Number.isFinite(v)) novosValores[key] = v;
             }
           }
+          if (Object.keys(novasPartes).length > 0) {
+            setParteIds((old) => ({ ...old, ...novasPartes }));
+            setParteValores((old) => ({ ...old, ...novosValores }));
+          }
         } else {
-          const valorNovo = atualizada.possuiDespesa ? atualizada.valorTotal : 0;
-          const selecionados = atualizada.possuiDespesa && valorNovo > 0
-            ? atualizada.participantes.filter((p) => p.selecionado)
-            : [];
-          const partesSync = selecionados
-            .map((p, i) => ({
-              idUser: p.id,
-              descricao: `Cota: ${atualizada.titulo}`,
-              valor: share(valorNovo, selecionados.length, i).toFixed(2),
-            }))
-            .filter((p) => Number(p.valor) > 0);
-
           const tarefaAtualizada = await apiRequest<{
-            partes?: { id: string; idUser: string | null }[];
+            partes?: { id: string; idUser: string | null; valor?: string | number }[];
           }>(ENDPOINTS.tarefas.byId(atualizada.id), {
             method: "PATCH",
             body: {
@@ -297,13 +303,19 @@ export default function Grupo({ memberMode: initialMemberMode = false }: { membe
               valorTotal: valorNovo,
               dataFinal: dataFinal.toISOString(),
               statusAndamento: atualizada.concluida ? "FINALIZADA" : "EM_ANDAMENTO",
-              partes: partesSync,
+              partes: partesPayload,
             },
           });
 
           const mapaAtualizado: Record<string, string> = {};
+          const valoresAtualizados: Record<string, number> = {};
           for (const p of tarefaAtualizada.partes ?? []) {
-            if (p.idUser) mapaAtualizado[`${atualizada.id}:${p.idUser}`] = p.id;
+            if (p.idUser) {
+              const key = `${atualizada.id}:${p.idUser}`;
+              mapaAtualizado[key] = p.id;
+              const v = Number(p.valor);
+              if (Number.isFinite(v)) valoresAtualizados[key] = v;
+            }
           }
 
           setParteIds((old) => {
@@ -312,6 +324,13 @@ export default function Grupo({ memberMode: initialMemberMode = false }: { membe
               if (!k.startsWith(`${atualizada.id}:`)) next[k] = v;
             }
             return { ...next, ...mapaAtualizado };
+          });
+          setParteValores((old) => {
+            const next: Record<string, number> = {};
+            for (const [k, v] of Object.entries(old)) {
+              if (!k.startsWith(`${atualizada.id}:`)) next[k] = v;
+            }
+            return { ...next, ...valoresAtualizados };
           });
         }
       } catch (err) {
@@ -701,7 +720,7 @@ export default function Grupo({ memberMode: initialMemberMode = false }: { membe
           </section>
         )}
 
-        <GroupFlows idGrupo={idGrupo} currentUserId={currentUserId} adminName={adminName} parteIds={parteIds} taskEvents={taskEvents} ref={flowControl} payments={payments} setPayments={setPayments} tasks={tarefas} name={groupName} onName={setGroupName} closed={closed} onCloseGroup={() => setClosed(true)} memberMode={memberMode}/>
+        <GroupFlows idGrupo={idGrupo} currentUserId={currentUserId} adminName={adminName} parteIds={parteIds} parteValores={parteValores} initialMembers={membrosGrupo} taskEvents={taskEvents} ref={flowControl} payments={payments} setPayments={setPayments} tasks={tarefas} name={groupName} onName={setGroupName} closed={closed} onCloseGroup={() => setClosed(true)} memberMode={memberMode}/>
 
         {!closed && !memberMode && <>
           {/* TAREFAS E DESPESAS — VISÃO DO ADMINISTRADOR */}
@@ -725,7 +744,7 @@ export default function Grupo({ memberMode: initialMemberMode = false }: { membe
             {tarefasFiltradas.length === 0 ? estadoVazio : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-space-md">
                 {tarefasFiltradas.map((tarefa) => {
-                  const cotasTarefa = cotasDaTarefa(tarefa, payments);
+                  const cotasTarefa = cotasDaTarefa(tarefa, payments, parteValores);
                   const quitado = tarefa.possuiDespesa && cotasTarefa.length > 0 && cotasTarefa.every((c) => c.pago);
                   const status = statusItem(tarefa, quitado);
                   const quantidade = quantidadeParticipantes(tarefa);
@@ -869,7 +888,7 @@ export default function Grupo({ memberMode: initialMemberMode = false }: { membe
             <div className="p-6 flex flex-col gap-4">
               {barraFiltros}
               {tarefasFiltradas.length === 0 ? estadoVazio : tarefasFiltradas.map((tarefa) => {
-                const cotasTarefa = cotasDaTarefa(tarefa, payments);
+                const cotasTarefa = cotasDaTarefa(tarefa, payments, parteValores);
                 const minha = cotasTarefa.find((c) => c.pessoa.id === currentUserId);
                 const souPagador = tarefa.possuiDespesa && tarefa.pagadorId === currentUserId;
                 const aReceber = somar(cotasTarefa.filter((c) => c.pessoa.id !== currentUserId && !c.pago).map((c) => c.valor));

@@ -34,12 +34,7 @@ describe("userService", () => {
     });
   });
 
-  it("atualizarPerfil rejeita payload vazio e atualiza campos permitidos", async () => {
-    await assert.rejects(
-      () => userService.atualizarPerfil("u1", {}),
-      (erro: unknown) => erro instanceof AppError && erro.statusCode === 400,
-    );
-
+  it("atualizarPerfil atualiza campos permitidos", async () => {
     let updateArgs: unknown = null;
     mockProp(prisma.user, "update", async (args: unknown) => {
       updateArgs = args;
@@ -62,6 +57,9 @@ describe("userService", () => {
 
     mockProp(prisma, "$transaction", async (cb: (tx: unknown) => Promise<unknown>) =>
       cb({
+        $executeRaw: async () => 1,
+        assinaturaPro: { findFirst: async () => null },
+        grupo: { findFirst: async () => null },
         user: {
           update: async ({ data }: { data: { deletedAt?: Date } }) => {
             deletedAtDefinido = data.deletedAt instanceof Date;
@@ -80,6 +78,32 @@ describe("userService", () => {
     await userService.desativarConta("u1");
     assert.equal(deletedAtDefinido, true);
     assert.equal(sessoesRevogadas, true);
+  });
+
+  it("desativarConta bloqueia com 409 se houver assinatura Pro ativa/pendente ou grupo aberto sem outro dono", async () => {
+    mockProp(prisma, "$transaction", async (cb: (tx: unknown) => Promise<unknown>) =>
+      cb({
+        $executeRaw: async () => 1,
+        assinaturaPro: { findFirst: async () => ({ id: "sub-1" }) },
+        grupo: { findFirst: async () => null },
+      }),
+    );
+    await assert.rejects(
+      () => userService.desativarConta("u1"),
+      (erro: unknown) => erro instanceof AppError && erro.statusCode === 409,
+    );
+
+    mockProp(prisma, "$transaction", async (cb: (tx: unknown) => Promise<unknown>) =>
+      cb({
+        $executeRaw: async () => 1,
+        assinaturaPro: { findFirst: async () => null },
+        grupo: { findFirst: async () => ({ id: "g1" }) },
+      }),
+    );
+    await assert.rejects(
+      () => userService.desativarConta("u1"),
+      (erro: unknown) => erro instanceof AppError && erro.statusCode === 409,
+    );
   });
 
   it("obter restringe visualização ao próprio usuário ou co-membros de grupo", async () => {

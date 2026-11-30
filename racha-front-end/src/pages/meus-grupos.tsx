@@ -4,33 +4,14 @@ import AppShell from "../components/app-shell";
 import Icon from "../components/icon";
 import { ApiError, apiRequest } from "../lib/api";
 import { ENDPOINTS } from "../lib/endpoints";
-import { money } from "../lib/finance";
 import MeusGruposVazio from "./meus-grupos-vazio";
 
-type Categoria = "Viagem" | "Moradia" | "Evento";
-type Tom = "primary" | "tertiary" | "secondary";
+type Tom = "primary" | "secondary";
 
-// Classes do tema usadas pelo selo de status, pelo valor e pela barra de quitação
-const TONS: Record<Tom, { texto: string; ponto: string; barra: string }> = {
-  primary: { texto: "text-primary", ponto: "bg-primary", barra: "bg-gradient-to-r from-primary-container to-primary" },
-  tertiary: { texto: "text-tertiary", ponto: "bg-tertiary", barra: "bg-tertiary-container" },
-  secondary: { texto: "text-secondary", ponto: "bg-secondary", barra: "bg-secondary-container" },
-};
-
-// Capa decorativa de cada categoria (grupos sem categoria usam a padrão)
-const CAPAS: Record<Categoria | "padrao", { fundo: string; icone: string; imagem?: string }> = {
-  Viagem: { fundo: "bg-gradient-to-br from-primary-container to-tertiary-container", icone: "flight", imagem: "/images/florianopolis-cover.jpg" },
-  Moradia: { fundo: "bg-gradient-to-br from-tertiary-container to-primary", icone: "home_work" },
-  Evento: { fundo: "bg-gradient-to-br from-secondary-container to-primary-container", icone: "outdoor_grill" },
-  padrao: { fundo: "bg-gradient-to-br from-primary-container via-primary-container to-tertiary-container", icone: "groups" },
-};
-
-type Financeiro = {
-  total: number;
-  suaParte: number;
-  quitacao: number;
-  rodape: string;
-  rodapeIcone: "recibo" | "ok" | "prazo";
+// Classes do tema usadas pelo selo de status
+const TONS: Record<Tom, { texto: string; ponto: string }> = {
+  primary: { texto: "text-primary", ponto: "bg-primary" },
+  secondary: { texto: "text-secondary", ponto: "bg-secondary" },
 };
 
 type GrupoCartao = {
@@ -38,12 +19,8 @@ type GrupoCartao = {
   nome: string;
   subtitulo: string;
   emoji: string;
-  categoria?: Categoria;
   status: string;
   tom: Tom;
-  participantes?: number;
-  membros: string[];
-  financeiro?: Financeiro;
   destino: { path: string; state?: unknown };
 };
 
@@ -51,30 +28,24 @@ type GrupoApi = {
   id: string;
   nome: string;
   descricao: string;
+  encerradoEm?: string | null;
 };
 
 function deApi(grupo: GrupoApi): GrupoCartao {
+  const encerrado = Boolean(grupo.encerradoEm);
   return {
     id: grupo.id,
     nome: grupo.nome,
     subtitulo: grupo.descricao || "Sem descrição",
     emoji: "👥",
-    status: "Ativo",
-    tom: "primary",
-    membros: [],
+    status: encerrado ? "Encerrado" : "Ativo",
+    tom: encerrado ? "secondary" : "primary",
     destino: {
       path: `/grupo/${encodeURIComponent(grupo.id)}`,
       state: { nomeGrupo: grupo.nome },
     },
   };
 }
-
-const FILTROS: { id: Categoria | "todos"; nome: string }[] = [
-  { id: "todos", nome: "Todos" },
-  { id: "Viagem", nome: "Viagens" },
-  { id: "Moradia", nome: "Casa" },
-  { id: "Evento", nome: "Churrascos & Eventos" },
-];
 
 // Os ids batem com as categorias da tela de criação manual
 const CATEGORIAS_MODAL = [
@@ -83,17 +54,6 @@ const CATEGORIAS_MODAL = [
   { id: "evento", nome: "Evento 🥩" },
   { id: "outro", nome: "Outro 💼" },
 ];
-
-const CORES_AVATAR = [
-  "bg-surface-container-high text-primary",
-  "bg-tertiary-fixed text-on-tertiary-fixed",
-  "bg-secondary-fixed text-on-secondary-fixed-variant",
-  "bg-primary-fixed text-on-primary-fixed",
-];
-
-function formatarPercentual(valor: number) {
-  return `${valor.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`;
-}
 
 export default function MeusGrupos() {
   const navigate = useNavigate();
@@ -107,7 +67,6 @@ export default function MeusGrupos() {
   // A busca do header chega como ?busca=termo e pré-preenche o filtro local
   const buscaUrl = searchParams.get("busca") ?? "";
   const [buscaUrlAnterior, setBuscaUrlAnterior] = useState(buscaUrl);
-  const [filtro, setFiltro] = useState<Categoria | "todos">("todos");
   const [busca, setBusca] = useState(buscaUrl);
   const [modalAberto, setModalAberto] = useState(false);
   const [nomeNovo, setNomeNovo] = useState("");
@@ -162,46 +121,10 @@ export default function MeusGrupos() {
 
   const grupos = useMemo(() => gruposApi.map(deApi), [gruposApi]);
 
-  const temCategorias = grupos.some((grupo) => grupo.categoria);
-
   const gruposVisiveis = useMemo(() => {
     const termo = busca.trim().toLowerCase();
-    return grupos.filter((grupo) => {
-      if (filtro !== "todos" && grupo.categoria !== filtro) return false;
-      return !termo || grupo.nome.toLowerCase().includes(termo);
-    });
-  }, [grupos, filtro, busca]);
-
-  const totalParticipantes = grupos.reduce((soma, grupo) => soma + (grupo.participantes ?? 0), 0);
-
-  // Métricas só existem para grupos com dados financeiros
-  const metricas = useMemo(() => {
-    const comFinanceiro = grupos.filter((grupo) => grupo.financeiro);
-    if (comFinanceiro.length === 0) return null;
-    let suaParte = 0;
-    let total = 0;
-    let quitadoPonderado = 0;
-    let participantes = 0;
-    let abertos = 0;
-    let resolvidos = 0;
-    for (const grupo of comFinanceiro) {
-      const f = grupo.financeiro!;
-      suaParte += f.suaParte;
-      total += f.total;
-      quitadoPonderado += f.total * f.quitacao;
-      participantes += grupo.participantes ?? 0;
-      if (f.quitacao >= 100) resolvidos++;
-      else abertos++;
-    }
-    return {
-      suaParte,
-      total,
-      participantes,
-      abertos,
-      resolvidos,
-      indice: total > 0 ? quitadoPonderado / total : 0,
-    };
-  }, [grupos]);
+    return termo ? grupos.filter((grupo) => grupo.nome.toLowerCase().includes(termo)) : grupos;
+  }, [grupos, busca]);
 
   function abrirModal() {
     setNomeNovo("");
@@ -285,30 +208,6 @@ export default function MeusGrupos() {
           <>
             {/* Cartões de métricas */}
             <div className="grid grid-cols-1 gap-space-md sm:grid-cols-2 lg:grid-cols-3">
-              {metricas && (
-                <>
-                  <Metrica
-                    rotulo="Saldo a Pagar"
-                    icone="arrow_upward_alt"
-                    corIcone="text-secondary"
-                    selo={`${metricas.abertos} ${metricas.abertos === 1 ? "pendência" : "pendências"}`}
-                    corSelo="bg-secondary-fixed text-on-secondary-fixed-variant"
-                    bolha="-right-4 -top-4 h-24 w-24 bg-secondary-fixed/30"
-                    valor={<ValorMoeda valor={metricas.suaParte} cor="text-secondary" />}
-                    legenda="Sua parte total nos grupos em aberto"
-                  />
-                  <Metrica
-                    rotulo="Despesas Movimentadas"
-                    icone="arrow_downward_alt"
-                    corIcone="text-tertiary"
-                    selo={`${formatarPercentual(metricas.indice)} quitado`}
-                    corSelo="bg-surface-container text-tertiary"
-                    bolha="-right-4 -top-4 h-24 w-24 bg-surface-container-low opacity-60"
-                    valor={<ValorMoeda valor={metricas.total} cor="text-tertiary" />}
-                    legenda={`${metricas.resolvidos} ${metricas.resolvidos === 1 ? "grupo" : "grupos"} 100% resolvido${metricas.resolvidos === 1 ? "" : "s"}`}
-                  />
-                </>
-              )}
               <Metrica
                 rotulo="Grupos Ativos"
                 icone="diversity_3"
@@ -316,7 +215,7 @@ export default function MeusGrupos() {
                 selo="Total"
                 corSelo="bg-surface-container-high text-primary"
                 bolha="-bottom-6 -right-6 h-28 w-28 bg-surface-container-high/40"
-                className={metricas ? "sm:col-span-2 lg:col-span-1" : "sm:col-span-2 lg:col-span-3"}
+                className="sm:col-span-2 lg:col-span-3"
                 valor={
                   <div className="flex items-baseline gap-2 font-numeric-stat text-numeric-stat tracking-tight text-on-surface">
                     <span>{grupos.length}</span>
@@ -325,40 +224,15 @@ export default function MeusGrupos() {
                     </span>
                   </div>
                 }
-                legenda={
-                  totalParticipantes > 0
-                    ? `${totalParticipantes} participantes sincronizados`
-                    : "Abra um grupo para ver membros e saldos"
-                }
+                legenda="Abra um grupo para ver membros e saldos"
               />
             </div>
 
-            {/* Filtros e busca */}
+            {/* Busca */}
             <div className="flex flex-col items-stretch justify-between gap-space-md rounded-xl bg-surface-container-lowest p-space-md shadow-sm lg:flex-row lg:items-center">
-              <div className="flex flex-wrap items-center gap-space-xs scroll-fade-x pb-1 lg:pb-0">
-                <h2 className="mr-space-md font-headline-sm text-headline-sm text-on-surface">
-                  Meus Grupos
-                </h2>
-                {temCategorias &&
-                  FILTROS.map((item) => {
-                    const ativo = filtro === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        aria-pressed={ativo}
-                        onClick={() => setFiltro(item.id)}
-                        className={`cursor-pointer whitespace-nowrap rounded-full px-space-md py-1.5 font-label-md text-label-md transition-all duration-200 ${
-                          ativo
-                            ? "bg-on-surface text-surface"
-                            : "bg-surface-container-low text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
-                        }`}
-                      >
-                        {item.id === "todos" ? `Todos (${grupos.length})` : item.nome}
-                      </button>
-                    );
-                  })}
-              </div>
+              <h2 className="font-headline-sm text-headline-sm text-on-surface">
+                Meus Grupos
+              </h2>
               <div className="relative flex-1 sm:w-64 sm:flex-none">
                 <Icon
                   name="search"
@@ -570,16 +444,6 @@ export default function MeusGrupos() {
    COMPONENTES AUXILIARES
 ====================================================== */
 
-function ValorMoeda({ valor, cor }: { valor: number; cor: string }) {
-  const [, numero] = money(valor).split(/\s/);
-  return (
-    <div className="flex items-baseline gap-1 font-numeric-stat text-numeric-stat tracking-tight text-on-surface">
-      <span className={`font-headline-sm text-headline-sm ${cor}`}>R$</span>
-      <span>{numero ?? money(valor)}</span>
-    </div>
-  );
-}
-
 function Metrica({
   rotulo,
   icone,
@@ -631,32 +495,21 @@ function CartaoGrupo({
   onAcessar: () => void;
 }) {
   const tom = TONS[grupo.tom];
-  const capa = CAPAS[grupo.categoria ?? "padrao"];
-  const f = grupo.financeiro;
-  const visiveis = grupo.membros.slice(0, 3);
-  const extras = grupo.membros.length - visiveis.length;
-  const quitado = f ? f.quitacao >= 100 : false;
-  const rodapeIcone = f?.rodapeIcone === "ok" ? "check_circle" : f?.rodapeIcone === "prazo" ? "hourglass_top" : "receipt_long";
 
   return (
     <article className="group flex flex-col justify-between overflow-hidden rounded-xl bg-surface-container-lowest shadow-sm transition-all duration-300 hover:shadow-md">
       <div>
         {/* Capa */}
-        <div
-          className={`relative h-44 w-full overflow-hidden bg-cover bg-center ${capa.imagem ? "" : capa.fundo}`}
-          style={capa.imagem ? { backgroundImage: `url('${capa.imagem}')` } : undefined}
-        >
-          {!capa.imagem && (
-            <Icon
-              name={capa.icone}
-              size={120}
-              className="pointer-events-none absolute -right-4 -top-4 text-on-primary/25"
-            />
-          )}
+        <div className="relative h-44 w-full overflow-hidden bg-gradient-to-br from-primary-container via-primary-container to-tertiary-container">
+          <Icon
+            name="groups"
+            size={120}
+            className="pointer-events-none absolute -right-4 -top-4 text-on-primary/25"
+          />
           <div className="absolute inset-0 bg-gradient-to-t from-on-surface/80 via-on-surface/20 to-transparent" />
           <div className="absolute left-space-md top-space-md flex items-center gap-space-xs">
             <span className="rounded-md bg-surface-container-lowest/90 px-space-sm py-1 font-label-sm text-label-sm font-semibold text-on-surface shadow-sm backdrop-blur-md">
-              {grupo.categoria ?? "Grupo"}
+              Grupo
             </span>
             <span className={`flex items-center gap-1 rounded-md bg-surface-container-lowest/90 px-space-sm py-1 font-label-sm text-label-sm font-semibold shadow-sm backdrop-blur-md ${tom.texto}`}>
               <span className={`h-1.5 w-1.5 rounded-full ${tom.ponto}`} />
@@ -664,11 +517,6 @@ function CartaoGrupo({
             </span>
           </div>
           <div className="absolute bottom-space-md left-space-md right-space-md text-on-primary">
-            {grupo.categoria && (
-              <span className="block truncate font-label-sm text-label-sm uppercase tracking-wider opacity-80">
-                {grupo.subtitulo}
-              </span>
-            )}
             <h3 className="flex items-center gap-space-xs font-headline-md text-headline-md font-bold tracking-tight text-on-primary drop-shadow-sm">
               <span aria-hidden="true">{grupo.emoji}</span>
               <span className="truncate">{grupo.nome}</span>
@@ -678,78 +526,12 @@ function CartaoGrupo({
 
         {/* Corpo */}
         <div className="space-y-space-md p-space-lg">
-          {grupo.participantes !== undefined && (
-            <div className="flex items-center justify-between gap-space-sm">
-              <div className="flex items-center -space-x-2" aria-label={`${grupo.participantes} participantes`}>
-                {visiveis.map((letra, indice) => (
-                  <div
-                    key={`${letra}-${indice}`}
-                    className={`flex h-8 w-8 items-center justify-center rounded-full font-label-sm text-label-sm font-bold shadow-sm ring-2 ring-surface-container-lowest ${CORES_AVATAR[indice % CORES_AVATAR.length]}`}
-                  >
-                    {letra}
-                  </div>
-                ))}
-                {extras > 0 && (
-                  <div className="flex h-8 w-8 items-center justify-center rounded-full bg-surface-container-highest font-label-sm text-label-sm font-medium text-on-surface shadow-sm ring-2 ring-surface-container-lowest">
-                    +{extras}
-                  </div>
-                )}
-              </div>
-              {f && (
-                <span className="flex items-center gap-1 font-body-sm text-body-sm text-outline">
-                  <Icon name={rodapeIcone} size={16} />
-                  {f.rodape}
-                </span>
-              )}
-            </div>
-          )}
-
-          {f ? (
-            <div className="space-y-space-sm rounded-lg bg-surface-container-low p-space-md">
-              <div className="flex items-center justify-between gap-space-sm">
-                <div>
-                  <span className="block font-body-sm text-body-sm text-outline">Sua parte</span>
-                  <span className={`font-headline-sm text-headline-sm font-bold ${quitado ? "text-on-surface" : tom.texto}`}>
-                    {money(f.suaParte)}
-                  </span>
-                </div>
-                <div className="text-right">
-                  <span className="block font-body-sm text-body-sm text-outline">Gasto Total do Grupo</span>
-                  <span className="font-label-lg text-label-lg font-semibold text-on-surface">
-                    {money(f.total)}
-                  </span>
-                </div>
-              </div>
-              <div className="space-y-1">
-                <div className="flex items-center justify-between font-label-sm text-label-sm">
-                  <span className="text-on-surface-variant">Quitação do grupo</span>
-                  <span className={`font-bold ${tom.texto}`}>
-                    {quitado ? "100% quitado" : `${f.quitacao}%`}
-                  </span>
-                </div>
-                <div
-                  className="h-1.5 w-full overflow-hidden rounded-full bg-surface-container-high"
-                  role="progressbar"
-                  aria-valuenow={f.quitacao}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-label={`Quitação de ${grupo.nome}`}
-                >
-                  <div
-                    className={`h-full rounded-full transition-all duration-500 ${tom.barra}`}
-                    style={{ width: `${Math.min(f.quitacao, 100)}%` }}
-                  />
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="flex items-start gap-space-sm rounded-lg bg-surface-container-low p-space-md">
-              <Icon name="notes" size={18} className="mt-0.5 shrink-0 text-outline" />
-              <p className="line-clamp-2 font-body-sm text-body-sm text-on-surface-variant">
-                {grupo.subtitulo}
-              </p>
-            </div>
-          )}
+          <div className="flex items-start gap-space-sm rounded-lg bg-surface-container-low p-space-md">
+            <Icon name="notes" size={18} className="mt-0.5 shrink-0 text-outline" />
+            <p className="line-clamp-2 font-body-sm text-body-sm text-on-surface-variant">
+              {grupo.subtitulo}
+            </p>
+          </div>
         </div>
       </div>
 

@@ -1,11 +1,7 @@
-import { useState } from "react";
 import { Link } from "react-router-dom";
 
-import { useAuth } from "../auth/auth-context";
-import Aba from "../components/aba-perfil";
 import BrandLogo from "../components/brand-logo";
 import Icon from "../components/icon";
-import UserAvatar from "../components/user-avatar";
 
 const NAVEGACAO = [
   { href: "#como-funciona", rotulo: "Como Funciona" },
@@ -61,19 +57,13 @@ const BENEFICIOS = [
 ];
 
 function Home() {
-  const { user } = useAuth();
-  const [abaAberta, setAbaAberta] = useState(false);
-
-  // Sem sessão, os convites levam ao cadastro; com sessão, direto à criação de grupo.
-  const destinoCriar = user ? "/criar-grupo" : "/cadastro";
-
   return (
     <div className="bg-surface font-body-md text-body-md text-on-surface antialiased min-h-screen flex flex-col">
       {/* Cabeçalho público */}
       <header className="fixed top-0 left-0 w-full z-50 bg-surface/85 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)]">
         <div className="h-16 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-12 flex items-center justify-between gap-space-md">
           <Link
-            to={user ? "/home" : "/apresentacao"}
+            to="/"
             className="rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary-container"
             aria-label="Ir para o início do Racha+"
           >
@@ -99,55 +89,21 @@ function Home() {
           </nav>
 
           <div className="flex items-center gap-space-sm sm:gap-space-md">
-            {user ? (
-              <>
-                <Link
-                  to="/meus-grupos"
-                  className="hidden sm:inline-flex font-label-md text-label-md text-on-surface px-space-md py-space-sm hover:bg-surface-container-high rounded-lg transition-colors"
-                >
-                  Meus Grupos
-                </Link>
-                <Link
-                  to="/criar-grupo"
-                  className="inline-flex items-center gap-space-xs font-label-md text-label-md bg-primary-container text-on-primary font-semibold px-space-md py-space-sm rounded-lg shadow-sm hover:bg-primary transition-all active:scale-[0.98]"
-                >
-                  <Icon name="add" size={18} />
-                  <span>Criar grupo</span>
-                </Link>
-                <button
-                  type="button"
-                  onClick={() => setAbaAberta((aberta) => !aberta)}
-                  aria-expanded={abaAberta}
-                  aria-label="Abrir opções do perfil"
-                  className="w-8 h-8 rounded-full bg-primary flex items-center justify-center overflow-hidden cursor-pointer ring-2 ring-transparent hover:ring-primary-container/40 transition"
-                >
-                  <UserAvatar
-                    userId={user.id}
-                    image={user.image}
-                    fallback={<Icon name="person" size={18} className="text-on-primary" />}
-                  />
-                </button>
-              </>
-            ) : (
-              <>
-                <Link
-                  to="/login"
-                  className="inline-flex items-center min-h-11 font-label-md text-label-md text-on-surface px-space-sm sm:px-space-md hover:bg-surface-container-high hover:text-on-surface rounded-lg transition-colors"
-                >
-                  Entrar
-                </Link>
-                <Link
-                  to="/cadastro"
-                  className="inline-flex items-center min-h-11 font-label-md text-label-md bg-primary-container text-on-primary font-semibold px-space-md rounded-lg shadow-sm hover:bg-primary transition-all active:scale-[0.98]"
-                >
-                  Criar conta
-                </Link>
-              </>
-            )}
+            <Link
+              to="/login"
+              className="inline-flex items-center min-h-11 font-label-md text-label-md text-on-surface px-space-sm sm:px-space-md hover:bg-surface-container-high hover:text-on-surface rounded-lg transition-colors"
+            >
+              Entrar
+            </Link>
+            <Link
+              to="/cadastro"
+              className="inline-flex items-center min-h-11 font-label-md text-label-md bg-primary-container text-on-primary font-semibold px-space-md rounded-lg shadow-sm hover:bg-primary transition-all active:scale-[0.98]"
+            >
+              Criar conta
+            </Link>
           </div>
         </div>
       </header>
-      {abaAberta && <Aba onClose={() => setAbaAberta(false)} />}
 
       <main className="w-full pt-16 bg-surface flex-1">
         {/* HERO */}
@@ -181,7 +137,7 @@ function Home() {
 
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-space-md w-full pt-2">
                   <Link
-                    to={destinoCriar}
+                    to="/cadastro"
                     className="inline-flex items-center justify-center gap-space-xs px-8 py-4 rounded-xl bg-primary-container text-on-primary font-label-lg text-label-lg font-bold shadow-lg shadow-primary-container/25 hover:bg-primary transition-all duration-200 active:scale-[0.98]"
                   >
                     <span>Criar meu primeiro grupo</span>
@@ -380,9 +336,9 @@ function Home() {
                     <span className="px-2.5 py-1 rounded-full bg-surface-container-low text-on-surface-variant font-label-sm text-label-sm font-semibold">Para sempre</span>
                   </div>
                   <p className="font-numeric-stat text-numeric-stat text-on-surface font-extrabold tabular-nums">R$ 0<span className="font-body-sm text-on-surface-variant font-normal"> /mês</span></p>
-                  <p className="font-body-sm text-body-sm text-on-surface-variant">Até 3 grupos gratuitos ativos com divisão por tarefas e histórico de rateio.</p>
+                  <p className="font-body-sm text-body-sm text-on-surface-variant">Até 2 grupos ativos simultâneos e até 10 membros por grupo.</p>
                 </div>
-                <Link to={destinoCriar} className="min-h-11 inline-flex items-center justify-center rounded-xl bg-surface-container-low hover:bg-surface-container text-on-surface font-label-md font-semibold transition-colors">
+                <Link to="/cadastro" className="min-h-11 inline-flex items-center justify-center rounded-xl bg-surface-container-low hover:bg-surface-container text-on-surface font-label-md font-semibold transition-colors">
                   Começar grátis
                 </Link>
               </div>
@@ -393,10 +349,10 @@ function Home() {
                     <span className="px-2.5 py-1 rounded-full bg-primary-fixed text-on-primary-fixed font-label-sm text-label-sm font-bold">Mais grupos</span>
                   </div>
                   <p className="font-numeric-stat text-numeric-stat text-primary font-extrabold tabular-nums">Plano Pro<span className="font-body-sm text-on-surface-variant font-normal"> • mensal ou anual</span></p>
-                  <p className="font-body-sm text-body-sm text-on-surface-variant">Grupos ilimitados por assinatura do grupo, comprovantes e automações completas.</p>
+                  <p className="font-body-sm text-body-sm text-on-surface-variant">Até 5 grupos ativos e até 15 membros em cada grupo em que você é dono.</p>
                 </div>
-                <Link to={user ? "/assinatura" : "/cadastro"} className="min-h-11 inline-flex items-center justify-center rounded-xl bg-primary-container hover:bg-primary text-on-primary font-label-md font-bold transition-colors">
-                  {user ? "Ver planos Pro" : "Criar conta e conhecer"}
+                <Link to="/cadastro" className="min-h-11 inline-flex items-center justify-center rounded-xl bg-primary-container hover:bg-primary text-on-primary font-label-md font-bold transition-colors">
+                  Criar conta e conhecer
                 </Link>
               </div>
             </div>
@@ -417,17 +373,15 @@ function Home() {
                   Pronto para o próximo rolê sem estresse de dinheiro?
                 </h2>
                 <p className="font-body-lg text-body-lg text-inverse-on-surface/90">
-                  {user
-                    ? "Crie um novo grupo agora e compartilhe o link direto no WhatsApp dos seus amigos."
-                    : "Crie sua conta gratuita agora e compartilhe o link do grupo direto no WhatsApp dos seus amigos."}
+                  Crie sua conta gratuita agora e compartilhe o link do grupo direto no WhatsApp dos seus amigos.
                 </p>
               </div>
               <div className="relative z-10 flex flex-col sm:flex-row items-center justify-center gap-4">
                 <Link
-                  to={destinoCriar}
+                  to="/cadastro"
                   className="w-full sm:w-auto min-h-11 inline-flex items-center justify-center gap-2 px-8 py-4 rounded-xl bg-primary-container text-on-primary font-label-lg text-label-lg font-bold shadow-lg hover:bg-primary transition-all active:scale-[0.98]"
                 >
-                  <span>{user ? "Criar novo grupo" : "Criar conta gratuita"}</span>
+                  <span>Criar conta gratuita</span>
                   <Icon name="rocket_launch" size={20} />
                 </Link>
                 <span className="text-inverse-on-surface/90 font-label-sm text-label-sm">

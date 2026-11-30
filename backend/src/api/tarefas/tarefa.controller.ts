@@ -14,15 +14,6 @@ const tarefaBaseSchema = z.object({
   statusAndamento: z.enum(StatusAndamento, "Status de andamento inválido").optional(),
 });
 
-const criarTarefaSchema = tarefaBaseSchema.refine(
-  (d) => d.dataFinal >= d.dataInicio,
-  "A data final deve ser igual ou posterior à data inicial",
-);
-
-const listarTarefasSchema = tarefaBaseSchema
-  .pick({ idGrupo: true, tipoTarefa: true, statusAndamento: true })
-  .partial();
-
 const parteSyncSchema = z
   .object({
     idUser: z.string().trim().min(1, "idUser é obrigatório"),
@@ -37,11 +28,31 @@ const parteSyncSchema = z
   })
   .strict();
 
+const partesListaSchema = z
+  .array(parteSyncSchema)
+  .refine(
+    (partes) => new Set(partes.map((p) => p.idUser)).size === partes.length,
+    "Participantes duplicados nas partes da tarefa",
+  );
+
+const criarTarefaSchema = tarefaBaseSchema
+  .extend({
+    partes: partesListaSchema.optional(),
+  })
+  .refine(
+    (d) => d.dataFinal >= d.dataInicio,
+    "A data final deve ser igual ou posterior à data inicial",
+  );
+
+const listarTarefasSchema = tarefaBaseSchema
+  .pick({ idGrupo: true, tipoTarefa: true, statusAndamento: true })
+  .partial();
+
 const atualizarTarefaSchema = tarefaBaseSchema
   .omit({ idGrupo: true })
   .partial()
   .extend({
-    partes: z.array(parteSyncSchema).optional(),
+    partes: partesListaSchema.optional(),
   })
   .refine(
     (d) => !d.dataInicio || !d.dataFinal || d.dataFinal >= d.dataInicio,

@@ -109,16 +109,6 @@ export default function Aba({ onClose }: ProfileMenuProps) {
                 <span className="font-label-md text-label-md text-on-surface font-semibold font-mono tracking-tight">Gerenciar chave Pix</span>
                 <Icon name="chevron_right" size={18} className="text-outline group-hover:text-primary transition-colors"/>
               </Link>
-              <div className="grid grid-cols-2 gap-space-sm pt-space-xs">
-                <Link to="/meus-grupos" onClick={onClose} className="bg-surface-container-lowest p-space-xs rounded-lg text-center">
-                  <span className="block font-label-sm text-label-sm text-outline">Grupos Ativos</span>
-                  <span className="font-headline-sm text-headline-sm text-on-surface font-extrabold">—</span>
-                </Link>
-                <div className="bg-surface-container-lowest p-space-xs rounded-lg text-center">
-                  <span className="block font-label-sm text-label-sm text-outline">Pontualidade</span>
-                  <span className="font-headline-sm text-headline-sm text-emerald-600 font-extrabold">—</span>
-                </div>
-              </div>
             </div>
           </div>
 

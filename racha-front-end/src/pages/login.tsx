@@ -83,7 +83,7 @@ export default function Login() {
       navigate(
         typeof origem === "string" && origem.startsWith("/")
           ? origem
-          : "/home",
+          : "/meus-grupos",
         { replace: true },
       );
     } catch (error) {
@@ -113,7 +113,7 @@ export default function Login() {
         <div className="absolute -bottom-32 -left-20 w-80 h-80 rounded-full bg-secondary-container/20 blur-3xl pointer-events-none" />
 
         {/* Marca */}
-        <Link to="/apresentacao" className="relative z-10 inline-flex items-center space-x-3 w-fit min-h-11" aria-label="Racha+, página inicial">
+        <Link to="/" className="relative z-10 inline-flex items-center space-x-3 w-fit min-h-11" aria-label="Racha+, página inicial">
           <BrandMark size={40} className="rounded-xl shadow-md" />
           <div className="flex items-center tracking-tight">
             <span className="font-display text-headline-md font-extrabold text-on-primary">Racha</span>
@@ -181,7 +181,7 @@ export default function Login() {
       {/* PAINEL DIREITO — formulário */}
       <main className="w-full md:w-1/2 flex-1 bg-surface-container-lowest flex items-center justify-center px-6 py-10 sm:px-12 lg:px-20">
         <div className="w-full max-w-[440px] flex flex-col">
-          <Link to="/apresentacao" className="md:hidden mb-8 inline-flex items-center min-h-11 w-fit" aria-label="Racha+, página inicial">
+          <Link to="/" className="md:hidden mb-8 inline-flex items-center min-h-11 w-fit" aria-label="Racha+, página inicial">
             <BrandLogo />
           </Link>
 

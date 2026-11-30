@@ -1,17 +1,10 @@
 import { AppError } from "../../errors/AppError.js";
 import { Prisma } from "../../generated/prisma/client.js";
-import {
-  Funcao,
-  StatusAndamento,
-  TipoNotificacao,
-} from "../../generated/prisma/enums.js";
-import {
-  erroPrismaComCodigo,
-  exigirGrupoAberto,
-  transacionarTarefa,
-} from "../../lib/grupo-helpers.js";
-import { prisma } from "../../lib/prisma.js";
+import { Funcao, StatusAndamento } from "../../generated/prisma/enums.js";
+import { exigirAcessoGrupo } from "../../lib/grupo-helpers.js";
+import { comTransacao, prisma } from "../../lib/prisma.js";
 import { criarUrlLeituraAssinada } from "../../lib/s3.js";
+import { notificarCobrancasCriadas } from "../notificacoes/notificacao.service.js";
 
 type DadosParte = {
   idUser?: string;
@@ -100,37 +93,45 @@ const selecaoParte = {
 };
 
 export const parteService = {
-  async criar(idSolicitante: string, idTarefa: string, dados: DadosParte) {
-    const tarefa = await exigirTarefa(idTarefa);
-    const membro = await buscarMembro(idSolicitante, tarefa.idGrupo);
-    if (!podeGerenciar(idSolicitante, tarefa, membro)) {
-      throw new AppError(
-        403,
-        "Apenas o criador da tarefa ou o dono do grupo pode criar partes",
-      );
-    }
-    await exigirGrupoAberto(prisma, tarefa.idGrupo);
-
-    if (!dados.idUser) {
-      throw new AppError(400, "idUser é obrigatório");
-    }
+  async criar(
+    idSolicitante: string,
+    idTarefa: string,
+    dados: { idUser: string; valor: string; descricao?: string },
+  ) {
     const idUser = dados.idUser;
-    const membroAtribuido = await buscarMembro(idUser, tarefa.idGrupo);
-    if (!membroAtribuido) {
-      throw new AppError(
-        400,
-        "O usuário atribuído deve ser membro do grupo da tarefa",
-      );
-    }
     const descricao = dados.descricao ?? "";
-    const valor = dados.valor!;
+    const valor = dados.valor;
 
-    return transacionarTarefa(idTarefa, async (tx) => {
+    return comTransacao(async (tx) => {
       const tarefaAtual = await tx.tarefa.findUnique({
         where: { id: idTarefa },
-        select: { valorTotal: true },
+        select: { id: true, idGrupo: true, idUser: true, nome: true, valorTotal: true },
       });
       if (!tarefaAtual) throw new AppError(404, "Tarefa não encontrada");
+
+      const membro = await tx.membro.findUnique({
+        where: { idUser_idGrupo: { idUser: idSolicitante, idGrupo: tarefaAtual.idGrupo } },
+        select: { idUser: true, idGrupo: true, funcao: true },
+      });
+      if (!podeGerenciar(idSolicitante, tarefaAtual, membro)) {
+        throw new AppError(
+          403,
+          "Apenas o criador da tarefa ou o dono do grupo pode criar partes",
+        );
+      }
+      await exigirAcessoGrupo(tarefaAtual.idGrupo, { aberto: true, db: tx });
+
+      const membroAtribuido = await tx.membro.findUnique({
+        where: { idUser_idGrupo: { idUser, idGrupo: tarefaAtual.idGrupo } },
+        select: { idUser: true },
+      });
+      if (!membroAtribuido) {
+        throw new AppError(
+          400,
+          "O usuário atribuído deve ser membro do grupo da tarefa",
+        );
+      }
+
       const { _sum } = await tx.parte.aggregate({
         where: { idTarefa },
         _sum: { valor: true },
@@ -138,35 +139,16 @@ export const parteService = {
       validarSomaPartes(_sum.valor, valor, tarefaAtual.valorTotal);
 
       const parte = await tx.parte.create({
-        data: { idUser, idGrupo: tarefa.idGrupo, idTarefa, descricao, valor },
-        select: {
-          ...selecaoParte,
-          tarefa: { select: { nome: true, idGrupo: true } },
-        },
+        data: { idUser, idGrupo: tarefaAtual.idGrupo, idTarefa, descricao, valor },
+        select: selecaoParte,
       });
-      const destinatario = await tx.user.findUnique({
-        where: { id: parte.idUser },
-        select: { notificarDespesas: true },
+      await notificarCobrancasCriadas(tx, {
+        idGrupo: tarefaAtual.idGrupo,
+        idTarefa,
+        nomeTarefa: tarefaAtual.nome,
+        partes: [{ id: parte.id, idUser: parte.idUser, valor: parte.valor }],
       });
-      if (destinatario?.notificarDespesas !== false) {
-        await tx.notificacao.createMany({
-          data: [
-            {
-              idUser: parte.idUser,
-              tipo: TipoNotificacao.COBRANCA_CRIADA,
-              titulo: "Nova cobrança",
-              mensagem: `Você recebeu uma cobrança de ${Number(parte.valor).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} na tarefa "${parte.tarefa.nome}".`,
-              idGrupo: parte.tarefa.idGrupo,
-              idTarefa: parte.idTarefa,
-              idParte: parte.id,
-              chaveEvento: `cobranca-criada:${parte.id}`,
-            },
-          ],
-          skipDuplicates: true,
-        });
-      }
-      const { tarefa: _tarefa, ...resposta } = parte;
-      return resposta;
+      return parte;
     });
   },
 
@@ -209,14 +191,6 @@ export const parteService = {
   },
 
   async atualizar(idSolicitante: string, id: string, dados: DadosParte) {
-    const parte = await prisma.parte.findUnique({
-      where: { id },
-      select: { ...selecaoParte, tarefa: { select: { id: true, idGrupo: true } } },
-    });
-    if (!parte) throw new AppError(404, "Parte não encontrada");
-    const tarefa = await exigirTarefa(parte.idTarefa);
-    const membro = await buscarMembro(idSolicitante, tarefa.idGrupo);
-
     const alteracoes: AlteracoesParte = {};
     if (dados.descricao !== undefined) alteracoes.descricao = dados.descricao;
     if (dados.valor !== undefined) alteracoes.valor = dados.valor;
@@ -236,11 +210,7 @@ export const parteService = {
     if (dados.motivoContestacao !== undefined) {
       alteracoes.motivoContestacao = dados.motivoContestacao;
     }
-    if (Object.keys(alteracoes).length === 0) {
-      throw new AppError(400, "Informe descrição, valor, status ou comprovante para atualizar");
-    }
 
-    const podeGerenciarParte = podeGerenciar(idSolicitante, tarefa, membro);
     const somenteAtualizacaoPropria = Object.keys(alteracoes).every(
       (k) =>
         k === "status" ||
@@ -248,77 +218,112 @@ export const parteService = {
         k === "comprovanteNome" ||
         (k === "motivoContestacao" && alteracoes.motivoContestacao === null),
     );
-    if (!podeGerenciarParte && !membro) {
-      throw new AppError(403, "Você não participa do grupo desta tarefa");
-    }
-    if (!podeGerenciarParte && !(idSolicitante === parte.idUser && somenteAtualizacaoPropria)) {
-      throw new AppError(
-        403,
-        "Você só pode atualizar o status e o comprovante da sua própria parte",
-      );
-    }
-    await exigirGrupoAberto(prisma, tarefa.idGrupo);
 
-    if (alteracoes.valor !== undefined) {
-      const valorNovo = alteracoes.valor;
-      return transacionarTarefa(parte.idTarefa, async (tx) => {
-        const tarefaAtual = await tx.tarefa.findUnique({
-          where: { id: parte.idTarefa },
-          select: { valorTotal: true },
-        });
-        if (!tarefaAtual) throw new AppError(404, "Tarefa não encontrada");
-        const parteAtual = await tx.parte.findUnique({
-          where: { id },
-          select: { id: true, idUser: true, idTarefa: true, descricao: true, valor: true, status: true },
-        });
-        if (!parteAtual) throw new AppError(404, "Parte não encontrada");
+    return comTransacao(async (tx) => {
+      const parteAtual = await tx.parte.findUnique({
+        where: { id },
+        select: {
+          id: true,
+          idUser: true,
+          idTarefa: true,
+          status: true,
+          tarefa: { select: { id: true, idGrupo: true, idUser: true, valorTotal: true } },
+        },
+      });
+      if (!parteAtual) throw new AppError(404, "Parte não encontrada");
+      const tarefaAtual = parteAtual.tarefa;
+
+      const membro = await tx.membro.findUnique({
+        where: { idUser_idGrupo: { idUser: idSolicitante, idGrupo: tarefaAtual.idGrupo } },
+        select: { idUser: true, idGrupo: true, funcao: true },
+      });
+      const podeGerenciarParte = podeGerenciar(idSolicitante, tarefaAtual, membro);
+
+      if (!podeGerenciarParte && !membro) {
+        throw new AppError(403, "Você não participa do grupo desta tarefa");
+      }
+      if (!podeGerenciarParte) {
+        if (!(idSolicitante === parteAtual.idUser && somenteAtualizacaoPropria)) {
+          throw new AppError(
+            403,
+            "Você só pode atualizar o status e o comprovante da sua própria parte",
+          );
+        }
+        if (
+          alteracoes.status !== undefined &&
+          alteracoes.status !== StatusAndamento.EM_ANDAMENTO
+        ) {
+          throw new AppError(
+            403,
+            "Você só pode informar o pagamento da sua própria parte",
+          );
+        }
+        if (
+          parteAtual.status === StatusAndamento.FINALIZADA ||
+          parteAtual.status === StatusAndamento.CANCELADA
+        ) {
+          throw new AppError(
+            409,
+            "Não é possível alterar uma cobrança já finalizada ou cancelada",
+          );
+        }
+      }
+
+      await exigirAcessoGrupo(tarefaAtual.idGrupo, { aberto: true, db: tx });
+
+      if (alteracoes.valor !== undefined) {
+        if (parteAtual.status !== StatusAndamento.AGENDADA) {
+          throw new AppError(
+            409,
+            "Não é possível alterar o valor de uma parte que já está em andamento, finalizada ou cancelada",
+          );
+        }
         const { _sum } = await tx.parte.aggregate({
-          where: { idTarefa: parte.idTarefa, id: { not: id } },
+          where: { idTarefa: parteAtual.idTarefa, id: { not: id } },
           _sum: { valor: true },
         });
-        validarSomaPartes(_sum.valor, valorNovo, tarefaAtual.valorTotal);
-        return tx.parte.update({
-          where: { id },
-          data: alteracoes,
-          select: selecaoParte,
-        });
-      });
-    }
+        validarSomaPartes(_sum.valor, alteracoes.valor, tarefaAtual.valorTotal);
+      }
 
-    return prisma.parte
-      .update({
+      return tx.parte.update({
         where: { id },
         data: alteracoes,
         select: selecaoParte,
-      })
-      .catch((erro: unknown) => {
-        if (erroPrismaComCodigo(erro, "P2025")) {
-          throw new AppError(404, "Parte não encontrada");
-        }
-        throw erro;
       });
+    });
   },
 
   async remover(idSolicitante: string, id: string) {
-    const parte = await prisma.parte.findUnique({
-      where: { id },
-      select: { id: true, idTarefa: true },
-    });
-    if (!parte) throw new AppError(404, "Parte não encontrada");
-    const tarefa = await exigirTarefa(parte.idTarefa);
-    const membro = await buscarMembro(idSolicitante, tarefa.idGrupo);
-    if (!podeGerenciar(idSolicitante, tarefa, membro)) {
-      throw new AppError(
-        403,
-        "Apenas o criador da tarefa ou o dono do grupo pode remover partes",
-      );
-    }
-    await exigirGrupoAberto(prisma, tarefa.idGrupo);
-    await prisma.parte.delete({ where: { id } }).catch((erro: unknown) => {
-      if (erroPrismaComCodigo(erro, "P2025")) {
-        throw new AppError(404, "Parte não encontrada");
+    await comTransacao(async (tx) => {
+      const parteAtual = await tx.parte.findUnique({
+        where: { id },
+        select: {
+          id: true,
+          status: true,
+          tarefa: { select: { id: true, idGrupo: true, idUser: true } },
+        },
+      });
+      if (!parteAtual) throw new AppError(404, "Parte não encontrada");
+      const tarefaAtual = parteAtual.tarefa;
+
+      const membro = await tx.membro.findUnique({
+        where: { idUser_idGrupo: { idUser: idSolicitante, idGrupo: tarefaAtual.idGrupo } },
+        select: { idUser: true, idGrupo: true, funcao: true },
+      });
+      if (!podeGerenciar(idSolicitante, tarefaAtual, membro)) {
+        throw new AppError(
+          403,
+          "Apenas o criador da tarefa ou o dono do grupo pode remover partes",
+        );
       }
-      throw erro;
+      await exigirAcessoGrupo(tarefaAtual.idGrupo, { aberto: true, db: tx });
+      if (parteAtual.status !== StatusAndamento.AGENDADA) {
+        throw new AppError(
+          409,
+          "Não é possível remover uma parte que já está em andamento, finalizada ou cancelada",
+        );
+      }
+      await tx.parte.delete({ where: { id } });
     });
   },
 };

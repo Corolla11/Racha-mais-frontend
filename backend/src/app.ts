@@ -5,14 +5,34 @@ import { auth } from "./lib/auth.js";
 import { openApiSpec } from "./lib/openapi.js";
 import { errorHandler } from "./middlewares/errorHandler.js";
 import { assinaturaController } from "./api/assinaturas/assinatura.controller.js";
-import { assinaturaRoutes } from "./api/assinaturas/assinatura.routes.js";
-import { planoRoutes } from "./api/assinaturas/plano.routes.js";
-import { notificacaoController } from "./api/notificacoes/notificacao.controller.js";
-import { notificacaoRoutes } from "./api/notificacoes/notificacao.routes.js";
-import { iaRoutes } from "./api/ia/ia.routes.js";
 import { routes } from "./routes.js";
 
 const app = express();
+
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  const origensPermitidas = (
+    process.env.BETTER_AUTH_TRUSTED_ORIGINS ?? "http://localhost:5173"
+  )
+    .split(",")
+    .map((o) => o.trim())
+    .filter(Boolean);
+
+  if (origin && origensPermitidas.includes(origin)) {
+    res.setHeader("Access-Control-Allow-Origin", origin);
+    res.setHeader("Vary", "Origin");
+    res.setHeader("Access-Control-Allow-Credentials", "true");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+    res.setHeader(
+      "Access-Control-Allow-Methods",
+      "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+    );
+  }
+  if (req.method === "OPTIONS") {
+    return res.status(204).end();
+  }
+  next();
+});
 
 app.all("/api/auth/*splat", toNodeHandler(auth));
 app.post(
@@ -42,11 +62,6 @@ if (process.env.NODE_ENV !== "production") {
   );
 }
 
-app.use("/planos", planoRoutes);
-app.use("/assinaturas", assinaturaRoutes);
-app.use("/notificacoes", notificacaoRoutes);
-app.get("/internal/cron/lembretes", notificacaoController.executarCronLembretes);
-app.use("/ia", iaRoutes);
 // Centralizador de rotas da aplicação
 app.use(routes);
 

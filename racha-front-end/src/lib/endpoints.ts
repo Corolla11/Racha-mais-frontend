@@ -48,11 +48,9 @@ export const ENDPOINTS = {
     base: "/planos",
   },
   assinaturas: {
-    doGrupo: (idGrupo: string) => `/assinaturas/grupos/${encodeURIComponent(idGrupo)}`,
-    checkoutPro: (idGrupo: string) =>
-      `/assinaturas/grupos/${encodeURIComponent(idGrupo)}/pro/checkout`,
-    cancelar: (idGrupo: string) =>
-      `/assinaturas/grupos/${encodeURIComponent(idGrupo)}/cancel`,
+    me: "/assinaturas/me",
+    checkoutPro: "/assinaturas/pro/checkout",
+    cancelar: "/assinaturas/cancel",
   },
   ia: {
     sugerirGrupo: "/ia/grupos/rascunho",
@@ -117,8 +115,12 @@ export type PlanoApi = {
   beneficios: string[];
 };
 
-export type AssinaturaGrupoApi = {
+export type AssinaturaUsuarioApi = {
   isPro: boolean;
+  limites?: {
+    maxGruposAtivos: number;
+    maxMembrosPorGrupo: number;
+  };
   assinatura: {
     ciclo: "mensal" | "anual";
     status: "PENDENTE" | "ATIVA" | "CANCELADA" | "FALHOU";

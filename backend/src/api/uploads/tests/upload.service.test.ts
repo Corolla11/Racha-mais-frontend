@@ -21,6 +21,7 @@ const origGrupo = { ...prisma.grupo };
 const origMembro = { ...prisma.membro };
 const origTarefa = { ...prisma.tarefa };
 const origUser = { ...prisma.user };
+const origTx = prisma.$transaction;
 
 const ENV_S3_ORIGINAL = {
   S3_ENDPOINT: process.env.S3_ENDPOINT,
@@ -46,6 +47,7 @@ afterEach(() => {
   Object.assign(prisma.membro, origMembro);
   Object.assign(prisma.tarefa, origTarefa);
   Object.assign(prisma.user, origUser);
+  mockProp(prisma, "$transaction", origTx);
   for (const [k, v] of Object.entries(ENV_S3_ORIGINAL)) {
     if (v === undefined) delete process.env[k];
     else process.env[k] = v;
@@ -182,6 +184,32 @@ describe("parteService comprovante", () => {
       idGrupo: "grupo-1",
       funcao: Funcao.membro,
     }));
+    mockProp(prisma, "$transaction", async (cb: (tx: unknown) => Promise<unknown>) =>
+      cb({
+        parte: {
+          findUnique: async () => ({
+            id: "parte-1",
+            idUser: "user-1",
+            idTarefa: "tarefa-1",
+            status: "AGENDADA",
+            tarefa: {
+              id: "tarefa-1",
+              idGrupo: "grupo-1",
+              idUser: "criador-1",
+              valorTotal: "10.00",
+            },
+          }),
+        },
+        membro: {
+          findUnique: async () => ({
+            idUser: "user-1",
+            idGrupo: "grupo-1",
+            funcao: Funcao.membro,
+          }),
+        },
+        grupo: { findUnique: async () => ({ nome: "Viagem", encerradoEm: null }) },
+      }),
+    );
 
     await assert.rejects(
       () =>

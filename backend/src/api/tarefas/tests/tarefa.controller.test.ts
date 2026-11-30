@@ -79,4 +79,58 @@ describe("tarefaController", () => {
       (err: unknown) => err instanceof ZodError,
     );
   });
+
+  it("aceita partes opcionais ao criar tarefa e rejeita participantes duplicados via Zod", async () => {
+    const stubCriar = mock.method(tarefaService, "criar", async () => ({ id: "t-1" }));
+    let statusCode = 0;
+    const res = {
+      locals: { user: { id: "user-1" } },
+      status(code: number) {
+        statusCode = code;
+        return this;
+      },
+      json() {
+        return this;
+      },
+    } as unknown as Response;
+
+    await tarefaController.criar(
+      {
+        body: {
+          idGrupo: "g-1",
+          nome: "Mercado",
+          valorTotal: 100,
+          dataInicio: "2026-03-01T00:00:00.000Z",
+          dataFinal: "2026-03-02T00:00:00.000Z",
+          tipoTarefa: "comum",
+          partes: [{ idUser: "u-1", valor: "50.00" }],
+        },
+      } as unknown as Request,
+      res,
+    );
+    assert.equal(statusCode, 201);
+    assert.equal(stubCriar.mock.callCount(), 1);
+
+    await assert.rejects(
+      () =>
+        tarefaController.criar(
+          {
+            body: {
+              idGrupo: "g-1",
+              nome: "Mercado",
+              valorTotal: 100,
+              dataInicio: "2026-03-01T00:00:00.000Z",
+              dataFinal: "2026-03-02T00:00:00.000Z",
+              tipoTarefa: "comum",
+              partes: [
+                { idUser: "u-1", valor: "50.00" },
+                { idUser: "u-1", valor: "50.00" },
+              ],
+            },
+          } as unknown as Request,
+          res,
+        ),
+      (err: unknown) => err instanceof ZodError,
+    );
+  });
 });

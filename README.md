@@ -27,23 +27,9 @@ senha. Confira a caixa de spam e os logs de envio no painel do Resend.
 
 ### Plano Pro
 
-O backend oferece Pro por **R$ 4,90/mês** ou **R$ 49,90/ano**. Os benefícios ainda
-não estão definidos. O checkout recorrente da AbacatePay usa cartão e requer dois
-produtos de assinatura criados no painel, um mensal e outro anual, com esses
-valores. Configure os IDs em `ABACATEPAY_PRO_MONTHLY_PRODUCT_ID` e
-`ABACATEPAY_PRO_ANNUAL_PRODUCT_ID`, além da chave de API em `ABACATEPAY_API_KEY`.
-Use uma chave de Dev mode para testes e dê a ela as permissões
-`SUBSCRIPTION:CREATE` e `SUBSCRIPTION:DELETE`. O backend confere o valor retornado
-no checkout antes de entregar o link, evitando cobrar um preço diferente do
-mostrado no catálogo do app.
+O backend oferece Pro por **R$ 4,90/mês** ou **R$ 49,90/ano**, vinculado à conta do usuário. O plano Grátis permite até **2 grupos ativos** e **10 membros por grupo**; o plano Pro amplia os limites para até **5 grupos ativos (+3)** e **15 membros por grupo (+5)** em todos os grupos em que o usuário é `dono`. O checkout recorrente da AbacatePay usa cartão e requer dois produtos de assinatura criados no painel, um mensal e outro anual, com esses valores. Configure os IDs em `ABACATEPAY_PRO_MONTHLY_PRODUCT_ID` e `ABACATEPAY_PRO_ANNUAL_PRODUCT_ID`, além da chave de API em `ABACATEPAY_API_KEY`. Use uma chave de Dev mode para testes e dê a ela as permissões `SUBSCRIPTION:CREATE` e `SUBSCRIPTION:DELETE`. O backend confere o valor retornado no checkout antes de entregar o link, evitando cobrar um preço diferente do mostrado no catálogo do app.
 
-Configure `ABACATEPAY_RETURN_URL` e `ABACATEPAY_COMPLETION_URL` com as URLs de
-retorno do front-end. Cadastre na AbacatePay o webhook
-`https://<api>/webhooks/abacatepay?webhookSecret=<segredo>` para os eventos
-`subscription.completed`, `subscription.cancelled` e `subscription.renewed`.
-O mesmo segredo deve estar em `ABACATEPAY_WEBHOOK_SECRET`; configure também a
-chave de verificação HMAC em `ABACATEPAY_WEBHOOK_PUBLIC_KEY`. A assinatura só é
-ativada após confirmação do webhook.
+Configure `ABACATEPAY_RETURN_URL` e `ABACATEPAY_COMPLETION_URL` com as URLs de retorno do front-end. Cadastre na AbacatePay o webhook `https://<api>/webhooks/abacatepay?webhookSecret=<segredo>` para os eventos `subscription.completed`, `subscription.cancelled` e `subscription.renewed`. O mesmo segredo deve estar em `ABACATEPAY_WEBHOOK_SECRET`; configure também a chave de verificação HMAC em `ABACATEPAY_WEBHOOK_PUBLIC_KEY`. A assinatura só é ativada após confirmação do webhook.
 
 Endpoint público:
 
@@ -51,16 +37,11 @@ Endpoint público:
 
 Endpoints autenticados:
 
-- `GET /assinaturas/grupos/:idGrupo` — consultar o estado Pro do grupo; qualquer
-  membro pode consultar.
-- `POST /assinaturas/grupos/:idGrupo/pro/checkout` com
-  `{ "ciclo": "mensal" | "anual" }` — o dono cria ou recupera o checkout pendente.
-- `POST /assinaturas/grupos/:idGrupo/cancel` — o dono cancela o checkout pendente
-  ou assinatura Pro (o provedor cancela imediatamente e o acesso Pro é removido).
+- `GET /assinaturas/me` — consultar o estado Pro e limites da conta do usuário autenticado.
+- `POST /assinaturas/pro/checkout` com `{ "ciclo": "mensal" | "anual" }` — cria ou recupera o checkout pendente da conta.
+- `POST /assinaturas/cancel` — cancela o checkout pendente ou a assinatura Pro ativa (o provedor cancela imediatamente e o acesso Pro é removido).
 
-O cancelamento imediato é a opção oferecida pela API da AbacatePay; não há
-período de acesso até o fim do ciclo depois de cancelar. Um grupo não pode ser
-excluído enquanto houver assinatura ativa ou checkout pendente; cancele primeiro.
+O cancelamento imediato é a opção oferecida pela API da AbacatePay; não há período de acesso até o fim do ciclo depois de cancelar. A conta não pode ser desativada enquanto houver assinatura ativa ou checkout pendente; cancele primeiro.
 
 No diretório `backend`, rode:
 

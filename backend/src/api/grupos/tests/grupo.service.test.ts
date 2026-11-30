@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 import { AppError } from "../../../errors/AppError.js";
-import { Funcao } from "../../../generated/prisma/enums.js";
+import { Funcao, StatusAssinaturaPro } from "../../../generated/prisma/enums.js";
 
 process.env.DATABASE_URL ??= "postgresql://localhost:5432/racha_test";
 
@@ -31,14 +31,22 @@ describe("grupoService", () => {
     mockProp(prisma, "$transaction", origTx);
   });
 
-  it("cria grupo normalizando nome e descrição", async () => {
+  it("cria grupo com nome e descrição", async () => {
     let recebido: unknown = null;
-    mockProp(prisma.grupo, "create", async (args: unknown) => {
-      recebido = args;
-      return { id: "g1" };
-    });
+    mockProp(prisma, "$transaction", async (cb: (tx: unknown) => Promise<unknown>) =>
+      cb({
+        assinaturaPro: { findUnique: async () => null },
+        grupo: {
+          count: async () => 0,
+          create: async (args: unknown) => {
+            recebido = args;
+            return { id: "g1" };
+          },
+        },
+      }),
+    );
 
-    await grupoService.criar("u1", { nome: "  Viagem Floripa  ", descricao: "  Férias  " });
+    await grupoService.criar("u1", { nome: "Viagem Floripa", descricao: "Férias" });
     assert.deepEqual(recebido, {
       data: {
         nome: "Viagem Floripa",
@@ -48,85 +56,90 @@ describe("grupoService", () => {
     });
   });
 
-  it("rejeita criação com nome vazio ou acima de 100 caracteres", async () => {
-    await esperarAppError(async () => grupoService.criar("u1", { nome: "   " }), 400);
-    await esperarAppError(async () => grupoService.criar("u1", { nome: "a".repeat(101) }), 400);
+  it("aplica limite de 2 grupos ativos para Grátis e 5 para Pro", async () => {
+    mockProp(prisma, "$transaction", async (cb: (tx: unknown) => Promise<unknown>) =>
+      cb({
+        $executeRaw: async () => 1,
+        assinaturaPro: { findUnique: async () => null },
+        grupo: { count: async () => 2, create: async () => ({ id: "g3" }) },
+      }),
+    );
+    await esperarAppError(() => grupoService.criar("u1", { nome: "Grupo 3" }), 409);
+
+    mockProp(prisma, "$transaction", async (cb: (tx: unknown) => Promise<unknown>) =>
+      cb({
+        $executeRaw: async () => 1,
+        assinaturaPro: { findUnique: async () => ({ status: StatusAssinaturaPro.ATIVA }) },
+        grupo: { count: async () => 4, create: async () => ({ id: "g5" }) },
+      }),
+    );
+    const criado = await grupoService.criar("u1", { nome: "Grupo 5" });
+    assert.deepEqual(criado, { id: "g5" });
+
+    mockProp(prisma, "$transaction", async (cb: (tx: unknown) => Promise<unknown>) =>
+      cb({
+        $executeRaw: async () => 1,
+        assinaturaPro: { findUnique: async () => ({ status: StatusAssinaturaPro.ATIVA }) },
+        grupo: { count: async () => 5, create: async () => ({ id: "g6" }) },
+      }),
+    );
+    await esperarAppError(() => grupoService.criar("u1", { nome: "Grupo 6" }), 409);
   });
 
   it("retorna 403 ao obter grupo existente do qual o usuário não participa e 404 se não existe", async () => {
-    mockProp(prisma.membro, "findUnique", async () => null);
-    mockProp(prisma.grupo, "count", async ({ where }: { where: { id: string } }) =>
-      where.id === "g-existe" ? 1 : 0,
+    mockProp(prisma.grupo, "findUnique", async ({ where }: { where: { id: string } }) =>
+      where.id === "g-existe"
+        ? { id: "g-existe", nome: "Viagem", encerradoEm: null, membros: [] }
+        : null,
     );
 
     await esperarAppError(() => grupoService.obter("u1", "g-existe"), 403);
     await esperarAppError(() => grupoService.obter("u1", "g-inexistente"), 404);
   });
 
-  it("bloqueia atualização por membro comum e exige ao menos nome ou descrição", async () => {
-    mockProp(prisma.membro, "findUnique", async ({ where }: { where: { idUser_idGrupo: { idUser: string } } }) =>
-      where.idUser_idGrupo.idUser === "u-membro"
-        ? { idUser: "u-membro", idGrupo: "g1", funcao: Funcao.membro }
-        : { idUser: "u-dono", idGrupo: "g1", funcao: Funcao.dono },
-    );
-
-    await esperarAppError(() => grupoService.atualizar("u-membro", "g1", { nome: "Novo" }), 403);
-    await esperarAppError(() => grupoService.atualizar("u-dono", "g1", {}), 400);
-  });
-
-  it("impede exclusão de grupo com assinatura Pro ativa ou pendente", async () => {
-    let deleteCalls = 0;
-    mockProp(prisma.membro, "findUnique", async () => ({
-      idUser: "u-dono",
-      idGrupo: "g1",
-      funcao: Funcao.dono,
-    }));
+  it("bloqueia atualização por membro comum", async () => {
     mockProp(prisma, "$transaction", async (cb: (tx: unknown) => Promise<unknown>) =>
       cb({
-        $executeRaw: async () => 1,
-        membro: {
-          findUnique: async () => ({
-            idUser: "u-dono",
-            idGrupo: "g1",
-            funcao: Funcao.dono,
-          }),
-        },
-        assinaturaPro: { count: async () => 1 },
         grupo: {
-          delete: async () => {
-            deleteCalls += 1;
-            return {};
+          findUnique: async ({ select }: { select?: { membros?: { where?: { idUser?: string } } } }) => {
+            const idUser = select?.membros?.where?.idUser;
+            return {
+              id: "g1",
+              nome: "Viagem",
+              encerradoEm: null,
+              membros: [
+                {
+                  idUser,
+                  idGrupo: "g1",
+                  funcao: idUser === "u-membro" ? Funcao.membro : Funcao.dono,
+                },
+              ],
+            };
           },
         },
       }),
     );
 
-    await esperarAppError(() => grupoService.excluir("u-dono", "g1"), 409);
-    assert.equal(deleteCalls, 0);
+    await esperarAppError(() => grupoService.atualizar("u-membro", "g1", { nome: "Novo" }), 403);
   });
 
   it("impede exclusão de grupo com cobranças e permite encerrar para manter histórico", async () => {
     let deleteCalls = 0;
     let encerradoAtualizado = false;
-    mockProp(prisma.membro, "findUnique", async () => ({
-      idUser: "u-dono",
-      idGrupo: "g1",
-      funcao: Funcao.dono,
-    }));
     mockProp(prisma, "$transaction", async (cb: (tx: unknown) => Promise<unknown>) =>
       cb({
-        $executeRaw: async () => 1,
-        membro: {
-          findUnique: async () => ({
-            idUser: "u-dono",
-            idGrupo: "g1",
-            funcao: Funcao.dono,
-          }),
+        parte: {
+          count: async ({ where }: { where?: { status?: unknown } }) =>
+            where?.status ? 0 : 1,
         },
-        assinaturaPro: { count: async () => 0 },
-        parte: { count: async () => 1 },
         tarefa: { count: async () => 0 },
         grupo: {
+          findUnique: async () => ({
+            id: "g1",
+            nome: "Viagem",
+            encerradoEm: null,
+            membros: [{ idUser: "u-dono", idGrupo: "g1", funcao: Funcao.dono }],
+          }),
           findUniqueOrThrow: async () => ({ id: "g1", encerradoEm: null }),
           update: async ({ data }: { data: { encerradoEm?: Date } }) => {
             encerradoAtualizado = data.encerradoEm instanceof Date;
@@ -149,23 +162,25 @@ describe("grupoService", () => {
 
   it("bloqueia encerramento para não-dono e é idempotente quando já encerrado", async () => {
     let updateCalls = 0;
-    mockProp(prisma.membro, "findUnique", async ({ where }: { where: { idUser_idGrupo: { idUser: string } } }) =>
-      where.idUser_idGrupo.idUser === "u-membro"
-        ? { idUser: "u-membro", idGrupo: "g1", funcao: Funcao.membro }
-        : { idUser: "u-dono", idGrupo: "g1", funcao: Funcao.dono },
-    );
     const jaEncerrado = { id: "g1", encerradoEm: new Date("2026-01-01T00:00:00Z") };
     mockProp(prisma, "$transaction", async (cb: (tx: unknown) => Promise<unknown>) =>
       cb({
-        $executeRaw: async () => 1,
-        membro: {
-          findUnique: async () => ({
-            idUser: "u-dono",
-            idGrupo: "g1",
-            funcao: Funcao.dono,
-          }),
-        },
         grupo: {
+          findUnique: async ({ select }: { select?: { membros?: { where?: { idUser?: string } } } }) => {
+            const idUser = select?.membros?.where?.idUser;
+            return {
+              id: "g1",
+              nome: "Viagem",
+              encerradoEm: jaEncerrado.encerradoEm,
+              membros: [
+                {
+                  idUser,
+                  idGrupo: "g1",
+                  funcao: idUser === "u-membro" ? Funcao.membro : Funcao.dono,
+                },
+              ],
+            };
+          },
           findUniqueOrThrow: async () => jaEncerrado,
           update: async () => {
             updateCalls += 1;
@@ -179,5 +194,41 @@ describe("grupoService", () => {
     const res = await grupoService.encerrar("u-dono", "g1");
     assert.equal(res, jaEncerrado);
     assert.equal(updateCalls, 0);
+  });
+
+  it("bloqueia encerramento com 409 quando há tarefas abertas ou partes pendentes", async () => {
+    mockProp(prisma, "$transaction", async (cb: (tx: unknown) => Promise<unknown>) =>
+      cb({
+        grupo: {
+          findUnique: async () => ({
+            id: "g1",
+            nome: "Viagem",
+            encerradoEm: null,
+            membros: [{ idUser: "u-dono", idGrupo: "g1", funcao: Funcao.dono }],
+          }),
+          findUniqueOrThrow: async () => ({ id: "g1", encerradoEm: null }),
+        },
+        tarefa: { count: async () => 1 },
+        parte: { count: async () => 0 },
+      }),
+    );
+    await esperarAppError(() => grupoService.encerrar("u-dono", "g1"), 409);
+
+    mockProp(prisma, "$transaction", async (cb: (tx: unknown) => Promise<unknown>) =>
+      cb({
+        grupo: {
+          findUnique: async () => ({
+            id: "g1",
+            nome: "Viagem",
+            encerradoEm: null,
+            membros: [{ idUser: "u-dono", idGrupo: "g1", funcao: Funcao.dono }],
+          }),
+          findUniqueOrThrow: async () => ({ id: "g1", encerradoEm: null }),
+        },
+        tarefa: { count: async () => 0 },
+        parte: { count: async () => 2 },
+      }),
+    );
+    await esperarAppError(() => grupoService.encerrar("u-dono", "g1"), 409);
   });
 });

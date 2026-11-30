@@ -48,7 +48,17 @@ const atualizarParteSchema = z
       .nullable()
       .optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (d) =>
+      d.descricao !== undefined ||
+      d.valor !== undefined ||
+      d.status !== undefined ||
+      d.comprovanteKey !== undefined ||
+      d.comprovanteNome !== undefined ||
+      d.motivoContestacao !== undefined,
+    "Informe descrição, valor, status ou comprovante para atualizar",
+  );
 
 export const parteController = {
   async criar(req: Request, res: Response) {

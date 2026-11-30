@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { createHash } from "node:crypto";
 import { hashPassword } from "better-auth/crypto";
 import { prisma } from "../src/lib/prisma.js";
 
@@ -12,20 +13,57 @@ async function main() {
   const ontem = new Date(agora - 24 * 60 * 60 * 1000);
 
   const usuarios = [
-    { id: "seed-user-ana", name: "Ana Souza", email: "ana@racha.test", chavePix: "ana@racha.test", tipoChave: "email" as const },
-    { id: "seed-user-bruno", name: "Bruno Lima", email: "bruno@racha.test", chavePix: "+5511999990001", tipoChave: "telefone" as const },
-    { id: "seed-user-carla", name: "Carla Dias", email: "carla@racha.test", chavePix: "12345678909", tipoChave: "cpf" as const },
+    {
+      id: "seed-user-ana",
+      name: "Ana Souza",
+      email: "ana@racha.test",
+      bio: "Organizadora das viagens da turma",
+      cidade: "São Paulo, SP",
+      telefone: "(11) 98888-0001",
+      chavePix: "ana@racha.test",
+      tipoChave: "email" as const,
+    },
+    {
+      id: "seed-user-bruno",
+      name: "Bruno Lima",
+      email: "bruno@racha.test",
+      bio: "Sempre responsável pelo mercado e bebidas",
+      cidade: "Campinas, SP",
+      telefone: "(19) 99999-0001",
+      chavePix: "+5511999990001",
+      tipoChave: "telefone" as const,
+    },
+    {
+      id: "seed-user-carla",
+      name: "Carla Dias",
+      email: "carla@racha.test",
+      bio: "No controle dos rateios",
+      cidade: "Santos, SP",
+      telefone: "(13) 97777-0002",
+      chavePix: "12345678909",
+      tipoChave: "cpf" as const,
+    },
   ];
 
   for (const u of usuarios) {
     await prisma.user.upsert({
       where: { email: u.email },
-      update: { name: u.name, emailVerified: true },
+      update: {
+        name: u.name,
+        emailVerified: true,
+        bio: u.bio,
+        cidade: u.cidade,
+        telefone: u.telefone,
+        deletedAt: null,
+      },
       create: {
         id: u.id,
         name: u.name,
         email: u.email,
         emailVerified: true,
+        bio: u.bio,
+        cidade: u.cidade,
+        telefone: u.telefone,
       },
     });
 
@@ -62,9 +100,25 @@ async function main() {
     });
   }
 
+  await prisma.assinaturaPro.upsert({
+    where: { idUser: "seed-user-ana" },
+    update: { ciclo: "mensal", status: "ATIVA", valorCentavos: 490 },
+    create: {
+      id: "seed-assinatura-ana",
+      idUser: "seed-user-ana",
+      ciclo: "mensal",
+      status: "ATIVA",
+      valorCentavos: 490,
+    },
+  });
+
   await prisma.grupo.upsert({
     where: { id: "seed-grupo-viagem" },
-    update: { nome: "Viagem Litoral", descricao: "Casa de praia, transporte e passeios do feriado." },
+    update: {
+      nome: "Viagem Litoral",
+      descricao: "Casa de praia, transporte e passeios do feriado.",
+      encerradoEm: null,
+    },
     create: {
       id: "seed-grupo-viagem",
       nome: "Viagem Litoral",
@@ -74,11 +128,30 @@ async function main() {
 
   await prisma.grupo.upsert({
     where: { id: "seed-grupo-churrasco" },
-    update: { nome: "Churrasco da Equipe", descricao: "Carnes, bebidas e carvão do fim de semana." },
+    update: {
+      nome: "Churrasco da Equipe",
+      descricao: "Carnes, bebidas e carvão do fim de semana.",
+      encerradoEm: null,
+    },
     create: {
       id: "seed-grupo-churrasco",
       nome: "Churrasco da Equipe",
       descricao: "Carnes, bebidas e carvão do fim de semana.",
+    },
+  });
+
+  await prisma.grupo.upsert({
+    where: { id: "seed-grupo-encerrado" },
+    update: {
+      nome: "Aniversário 2025",
+      descricao: "Festa encerrada para histórico somente leitura.",
+      encerradoEm: ontem,
+    },
+    create: {
+      id: "seed-grupo-encerrado",
+      nome: "Aniversário 2025",
+      descricao: "Festa encerrada para histórico somente leitura.",
+      encerradoEm: ontem,
     },
   });
 
@@ -88,6 +161,8 @@ async function main() {
     { idUser: "seed-user-carla", idGrupo: "seed-grupo-viagem", funcao: "membro" as const },
     { idUser: "seed-user-bruno", idGrupo: "seed-grupo-churrasco", funcao: "dono" as const },
     { idUser: "seed-user-ana", idGrupo: "seed-grupo-churrasco", funcao: "membro" as const },
+    { idUser: "seed-user-ana", idGrupo: "seed-grupo-encerrado", funcao: "dono" as const },
+    { idUser: "seed-user-carla", idGrupo: "seed-grupo-encerrado", funcao: "membro" as const },
   ];
 
   for (const m of membros) {
@@ -134,6 +209,18 @@ async function main() {
       dataFinal: em5Dias,
       tipoTarefa: "comum" as const,
       statusAndamento: "AGENDADA" as const,
+    },
+    {
+      id: "seed-tarefa-bolo",
+      idGrupo: "seed-grupo-encerrado",
+      idUser: "seed-user-ana",
+      nome: "Bolo e doces",
+      descricao: "Encomenda finalizada da festa.",
+      valorTotal: "120.00",
+      dataInicio: ontem,
+      dataFinal: ontem,
+      tipoTarefa: "contribuinte" as const,
+      statusAndamento: "FINALIZADA" as const,
     },
   ];
 
@@ -187,7 +274,7 @@ async function main() {
       idGrupo: "seed-grupo-viagem",
       idTarefa: "seed-tarefa-mercado",
       descricao: "Cota: Compras de mercado e bebidas",
-      valor: "150.00",
+      valor: "180.00",
       status: "AGENDADA" as const,
     },
     {
@@ -196,7 +283,25 @@ async function main() {
       idGrupo: "seed-grupo-viagem",
       idTarefa: "seed-tarefa-mercado",
       descricao: "Cota: Compras de mercado e bebidas",
-      valor: "150.00",
+      valor: "120.00",
+      status: "FINALIZADA" as const,
+    },
+    {
+      id: "seed-parte-bolo-ana",
+      idUser: "seed-user-ana",
+      idGrupo: "seed-grupo-encerrado",
+      idTarefa: "seed-tarefa-bolo",
+      descricao: "Cota: Bolo e doces",
+      valor: "60.00",
+      status: "FINALIZADA" as const,
+    },
+    {
+      id: "seed-parte-bolo-carla",
+      idUser: "seed-user-carla",
+      idGrupo: "seed-grupo-encerrado",
+      idTarefa: "seed-tarefa-bolo",
+      descricao: "Cota: Bolo e doces",
+      valor: "60.00",
       status: "FINALIZADA" as const,
     },
   ];
@@ -209,10 +314,36 @@ async function main() {
         descricao: p.descricao,
         valor: p.valor,
         status: p.status,
+        motivoContestacao: null,
+        comprovanteKey: null,
+        comprovanteNome: null,
       },
       create: p,
     });
   }
+
+  const tokenConvite = "seed-convite-token-viagem";
+  const tokenHash = createHash("sha256").update(tokenConvite).digest("hex");
+
+  await prisma.conviteGrupo.upsert({
+    where: {
+      idGrupo_email: { idGrupo: "seed-grupo-viagem", email: "convidado@racha.test" },
+    },
+    update: {
+      tokenHash,
+      convidadoPorId: "seed-user-ana",
+      expiresAt: em5Dias,
+      aceitoEm: null,
+    },
+    create: {
+      id: "seed-convite-viagem",
+      idGrupo: "seed-grupo-viagem",
+      email: "convidado@racha.test",
+      tokenHash,
+      convidadoPorId: "seed-user-ana",
+      expiresAt: em5Dias,
+    },
+  });
 
   await prisma.notificacao.createMany({
     data: [
@@ -260,8 +391,11 @@ async function main() {
   console.log("Seed concluído com sucesso.");
   console.log("Usuários de teste (senha padrão: Senha123!):");
   for (const u of usuarios) {
-    console.log(`- ${u.name}: ${u.email} (Pix: ${u.chavePix})`);
+    const plano = u.id === "seed-user-ana" ? "Pro" : "Grátis";
+    console.log(`- ${u.name} (${plano}): ${u.email} (Pix: ${u.chavePix})`);
   }
+  console.log("- Grupo encerrado (somente leitura): Aniversário 2025 (seed-grupo-encerrado)");
+  console.log(`- Convite pendente: /convite/${tokenConvite} (convidado@racha.test)`);
 }
 
 try {

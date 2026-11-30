@@ -68,12 +68,7 @@ describe("chavePixService", () => {
     );
   });
 
-  it("rejeita atualização vazia ou com tipo incompatível com a chave existente", async () => {
-    await assert.rejects(
-      () => chavePixService.atualizar("u1", "c1", {}),
-      (erro: unknown) => erro instanceof AppError && erro.statusCode === 400,
-    );
-
+  it("rejeita atualização com tipo incompatível com a chave existente", async () => {
     mockProp(prisma.chavePix, "findFirstOrThrow", async () => ({
       id: "c1",
       idUser: "u1",

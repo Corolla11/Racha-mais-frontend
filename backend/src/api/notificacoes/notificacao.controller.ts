@@ -13,14 +13,21 @@ export function verificarCronSecret(authorization: string | undefined): boolean 
   return bufA.length === bufB.length && timingSafeEqual(bufA, bufB);
 }
 
+const listarNotificacoesSchema = z.object({
+  naoLidas: z.enum(["true", "false"]).optional(),
+  pagina: z.coerce.number().int().min(1).default(1),
+  limite: z.coerce.number().int().min(1).max(100).default(20),
+});
+
+const salvarPreferenciasSchema = z
+  .object({
+    notificarDespesas: z.boolean("notificarDespesas deve ser booleano"),
+  })
+  .strict();
+
 export const notificacaoController = {
   async listar(req: Request, res: Response) {
-    const querySchema = z.object({
-      naoLidas: z.enum(["true", "false"]).optional(),
-      pagina: z.coerce.number().int().min(1).default(1),
-      limite: z.coerce.number().int().min(1).max(100).default(20),
-    });
-    const query = querySchema.safeParse(req.query);
+    const query = listarNotificacoesSchema.safeParse(req.query);
     if (!query.success) throw new AppError(400, "Parâmetros de consulta inválidos");
     res.json(
       await notificacaoService.listar(res.locals.user.id, {
@@ -47,12 +54,7 @@ export const notificacaoController = {
   },
 
   async salvarPreferencias(req: Request, res: Response) {
-    const schema = z
-      .object({
-        notificarDespesas: z.boolean("notificarDespesas deve ser booleano"),
-      })
-      .strict();
-    const { notificarDespesas } = schema.parse(req.body);
+    const { notificarDespesas } = salvarPreferenciasSchema.parse(req.body);
     res.json(
       await notificacaoService.salvarPreferencias(
         res.locals.user.id,

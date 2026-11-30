@@ -11,6 +11,13 @@ const grupoSchema = z.object({
   descricao: z.string("A descrição deve ser um texto").trim().optional(),
 });
 
+const atualizarGrupoSchema = grupoSchema
+  .partial()
+  .refine(
+    (d) => d.nome !== undefined || d.descricao !== undefined,
+    "Informe nome ou descrição para atualizar",
+  );
+
 export const grupoController = {
   async criar(req: Request, res: Response) {
     const dados = grupoSchema.parse(req.body);
@@ -29,7 +36,7 @@ export const grupoController = {
 
   async atualizar(req: Request, res: Response) {
     const id = String(req.params.id);
-    const dados = grupoSchema.partial().parse(req.body);
+    const dados = atualizarGrupoSchema.parse(req.body);
     const grupo = await grupoService.atualizar(res.locals.user.id, id, dados);
     res.json(grupo);
   },

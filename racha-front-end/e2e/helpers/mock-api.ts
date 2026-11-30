@@ -51,4 +51,23 @@ export async function mockSessaoAutenticada(page: Page, user: MockUser = USUARIO
     }
     await route.continue();
   });
+
+  await page.route("**/notificacoes**", async (route) => {
+    const req = route.request();
+    if (req.method() === "GET" && req.resourceType() !== "document") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          notificacoes: [],
+          naoLidas: 0,
+          pagina: 1,
+          limite: 1,
+          temMais: false,
+        }),
+      });
+      return;
+    }
+    await route.continue();
+  });
 }

@@ -37,19 +37,27 @@ describe("parteService", () => {
   });
 
   it("bloqueia criação de parte por membro comum que não criou a tarefa", async () => {
-    mockProp(prisma.tarefa, "findUnique", async () => ({
-      id: "t1",
-      idGrupo: "g1",
-      idUser: "criador",
-      nome: "Mercado",
-      dataFinal: new Date(),
-      valorTotal: new Prisma.Decimal("100.00"),
-    }));
-    mockProp(prisma.membro, "findUnique", async () => ({
-      idUser: "membro-comum",
-      idGrupo: "g1",
-      funcao: Funcao.membro,
-    }));
+    mockProp(prisma, "$transaction", async (cb: (tx: unknown) => Promise<unknown>) =>
+      cb({
+        $executeRaw: async () => 1,
+        tarefa: {
+          findUnique: async () => ({
+            id: "t1",
+            idGrupo: "g1",
+            idUser: "criador",
+            nome: "Mercado",
+            valorTotal: new Prisma.Decimal("100.00"),
+          }),
+        },
+        membro: {
+          findUnique: async () => ({
+            idUser: "membro-comum",
+            idGrupo: "g1",
+            funcao: Funcao.membro,
+          }),
+        },
+      }),
+    );
 
     await esperarAppError(
       () => parteService.criar("membro-comum", "t1", { idUser: "membro-comum", valor: "50.00" }),
@@ -58,26 +66,26 @@ describe("parteService", () => {
   });
 
   it("rejeita criação quando soma das partes ultrapassa valorTotal da tarefa", async () => {
-    mockProp(prisma.tarefa, "findUnique", async () => ({
-      id: "t1",
-      idGrupo: "g1",
-      idUser: "criador",
-      nome: "Mercado",
-      dataFinal: new Date(),
-      valorTotal: new Prisma.Decimal("100.00"),
-    }));
-    mockProp(prisma.membro, "findUnique", async ({ where }: { where: { idUser_idGrupo: { idUser: string } } }) => ({
-      idUser: where.idUser_idGrupo.idUser,
-      idGrupo: "g1",
-      funcao: where.idUser_idGrupo.idUser === "criador" ? Funcao.dono : Funcao.membro,
-    }));
-    mockProp(prisma.grupo, "findUnique", async () => ({ encerradoEm: null }));
     mockProp(prisma, "$transaction", async (cb: (tx: unknown) => Promise<unknown>) =>
       cb({
         $executeRaw: async () => 1,
         tarefa: {
-          findUnique: async () => ({ valorTotal: new Prisma.Decimal("100.00") }),
+          findUnique: async () => ({
+            id: "t1",
+            idGrupo: "g1",
+            idUser: "criador",
+            nome: "Mercado",
+            valorTotal: new Prisma.Decimal("100.00"),
+          }),
         },
+        membro: {
+          findUnique: async ({ where }: { where: { idUser_idGrupo: { idUser: string } } }) => ({
+            idUser: where.idUser_idGrupo.idUser,
+            idGrupo: "g1",
+            funcao: where.idUser_idGrupo.idUser === "criador" ? Funcao.dono : Funcao.membro,
+          }),
+        },
+        grupo: { findUnique: async () => ({ encerradoEm: null }) },
         parte: {
           aggregate: async () => ({ _sum: { valor: new Prisma.Decimal("80.00") } }),
         },
@@ -91,26 +99,26 @@ describe("parteService", () => {
   });
 
   it("revalida valorTotal da tarefa dentro da transação contra redução concorrente", async () => {
-    mockProp(prisma.tarefa, "findUnique", async () => ({
-      id: "t1",
-      idGrupo: "g1",
-      idUser: "criador",
-      nome: "Mercado",
-      dataFinal: new Date(),
-      valorTotal: new Prisma.Decimal("100.00"),
-    }));
-    mockProp(prisma.membro, "findUnique", async ({ where }: { where: { idUser_idGrupo: { idUser: string } } }) => ({
-      idUser: where.idUser_idGrupo.idUser,
-      idGrupo: "g1",
-      funcao: where.idUser_idGrupo.idUser === "criador" ? Funcao.dono : Funcao.membro,
-    }));
-    mockProp(prisma.grupo, "findUnique", async () => ({ encerradoEm: null }));
     mockProp(prisma, "$transaction", async (cb: (tx: unknown) => Promise<unknown>) =>
       cb({
         $executeRaw: async () => 1,
         tarefa: {
-          findUnique: async () => ({ valorTotal: new Prisma.Decimal("90.00") }),
+          findUnique: async () => ({
+            id: "t1",
+            idGrupo: "g1",
+            idUser: "criador",
+            nome: "Mercado",
+            valorTotal: new Prisma.Decimal("90.00"),
+          }),
         },
+        membro: {
+          findUnique: async ({ where }: { where: { idUser_idGrupo: { idUser: string } } }) => ({
+            idUser: where.idUser_idGrupo.idUser,
+            idGrupo: "g1",
+            funcao: where.idUser_idGrupo.idUser === "criador" ? Funcao.dono : Funcao.membro,
+          }),
+        },
+        grupo: { findUnique: async () => ({ encerradoEm: null }) },
         parte: {
           aggregate: async () => ({ _sum: { valor: new Prisma.Decimal("80.00") } }),
         },
@@ -123,40 +131,44 @@ describe("parteService", () => {
     );
   });
 
-  it("permite membro comum atualizar apenas o status da própria parte e bloqueia outros campos", async () => {
+  it("permite membro comum informar EM_ANDAMENTO na própria parte e bloqueia FINALIZADA, CANCELADA e outros campos", async () => {
     let updateCalls = 0;
-    mockProp(prisma.parte, "findUnique", async () => ({
-      id: "p1",
-      idUser: "u2",
-      idTarefa: "t1",
-      descricao: "Cota",
-      valor: new Prisma.Decimal("50.00"),
-      status: StatusAndamento.AGENDADA,
-      user: { id: "u2", name: "Ana", image: null },
-      tarefa: { id: "t1", idGrupo: "g1" },
-    }));
-    mockProp(prisma.tarefa, "findUnique", async () => ({
-      id: "t1",
-      idGrupo: "g1",
-      idUser: "criador",
-      nome: "Mercado",
-      dataFinal: new Date(),
-      valorTotal: new Prisma.Decimal("100.00"),
-    }));
-    mockProp(prisma.membro, "findUnique", async () => ({
-      idUser: "u2",
-      idGrupo: "g1",
-      funcao: Funcao.membro,
-    }));
-    mockProp(prisma.grupo, "findUnique", async () => ({ encerradoEm: null }));
-    mockProp(prisma.parte, "update", async () => {
-      updateCalls += 1;
-      return { id: "p1", status: StatusAndamento.EM_ANDAMENTO };
-    });
+    mockProp(prisma, "$transaction", async (cb: (tx: unknown) => Promise<unknown>) =>
+      cb({
+        parte: {
+          findUnique: async () => ({
+            id: "p1",
+            idUser: "u2",
+            idTarefa: "t1",
+            status: StatusAndamento.AGENDADA,
+            tarefa: {
+              id: "t1",
+              idGrupo: "g1",
+              idUser: "criador",
+              valorTotal: new Prisma.Decimal("100.00"),
+            },
+          }),
+          update: async () => {
+            updateCalls += 1;
+            return { id: "p1", status: StatusAndamento.EM_ANDAMENTO };
+          },
+        },
+        membro: {
+          findUnique: async () => ({
+            idUser: "u2",
+            idGrupo: "g1",
+            funcao: Funcao.membro,
+          }),
+        },
+        grupo: { findUnique: async () => ({ nome: "Viagem", encerradoEm: null }) },
+      }),
+    );
 
     await parteService.atualizar("u2", "p1", { status: StatusAndamento.EM_ANDAMENTO });
     assert.equal(updateCalls, 1);
 
+    await esperarAppError(() => parteService.atualizar("u2", "p1", { status: StatusAndamento.FINALIZADA }), 403);
+    await esperarAppError(() => parteService.atualizar("u2", "p1", { status: StatusAndamento.CANCELADA }), 403);
     await esperarAppError(() => parteService.atualizar("u2", "p1", { valor: "10.00" }), 403);
     await esperarAppError(
       () => parteService.atualizar("u3", "p1", { status: StatusAndamento.EM_ANDAMENTO }),
@@ -164,39 +176,74 @@ describe("parteService", () => {
     );
   });
 
+  it("bloqueia membro comum de alterar parte já finalizada e gestor de alterar/remover parte não agendada", async () => {
+    mockProp(prisma, "$transaction", async (cb: (tx: unknown) => Promise<unknown>) =>
+      cb({
+        parte: {
+          findUnique: async () => ({
+            id: "p1",
+            idUser: "u2",
+            idTarefa: "t1",
+            status: StatusAndamento.FINALIZADA,
+            tarefa: {
+              id: "t1",
+              idGrupo: "g1",
+              idUser: "criador",
+              valorTotal: new Prisma.Decimal("100.00"),
+            },
+          }),
+        },
+        membro: {
+          findUnique: async ({ where }: { where: { idUser_idGrupo: { idUser: string } } }) => ({
+            idUser: where.idUser_idGrupo.idUser,
+            idGrupo: "g1",
+            funcao: where.idUser_idGrupo.idUser === "criador" ? Funcao.dono : Funcao.membro,
+          }),
+        },
+        grupo: { findUnique: async () => ({ nome: "Viagem", encerradoEm: null }) },
+      }),
+    );
+
+    await esperarAppError(
+      () => parteService.atualizar("u2", "p1", { status: StatusAndamento.EM_ANDAMENTO }),
+      409,
+    );
+    await esperarAppError(() => parteService.atualizar("criador", "p1", { valor: "20.00" }), 409);
+    await esperarAppError(() => parteService.remover("criador", "p1"), 409);
+  });
+
   it("permite membro comum informar pagamento com comprovanteKey válida e limpar motivoContestacao", async () => {
     let dataRecebida: unknown = null;
-    mockProp(prisma.parte, "findUnique", async () => ({
-      id: "p1",
-      idUser: "u2",
-      idTarefa: "t1",
-      descricao: "Cota",
-      valor: new Prisma.Decimal("50.00"),
-      status: StatusAndamento.AGENDADA,
-      comprovanteKey: null,
-      comprovanteNome: null,
-      motivoContestacao: "Valor errado",
-      user: { id: "u2", name: "Ana", image: null },
-      tarefa: { id: "t1", idGrupo: "g1" },
-    }));
-    mockProp(prisma.tarefa, "findUnique", async () => ({
-      id: "t1",
-      idGrupo: "g1",
-      idUser: "criador",
-      nome: "Mercado",
-      dataFinal: new Date(),
-      valorTotal: new Prisma.Decimal("100.00"),
-    }));
-    mockProp(prisma.membro, "findUnique", async () => ({
-      idUser: "u2",
-      idGrupo: "g1",
-      funcao: Funcao.membro,
-    }));
-    mockProp(prisma.grupo, "findUnique", async () => ({ encerradoEm: null }));
-    mockProp(prisma.parte, "update", async ({ data }: { data: unknown }) => {
-      dataRecebida = data;
-      return { id: "p1", status: StatusAndamento.EM_ANDAMENTO };
-    });
+    mockProp(prisma, "$transaction", async (cb: (tx: unknown) => Promise<unknown>) =>
+      cb({
+        parte: {
+          findUnique: async () => ({
+            id: "p1",
+            idUser: "u2",
+            idTarefa: "t1",
+            status: StatusAndamento.AGENDADA,
+            tarefa: {
+              id: "t1",
+              idGrupo: "g1",
+              idUser: "criador",
+              valorTotal: new Prisma.Decimal("100.00"),
+            },
+          }),
+          update: async ({ data }: { data: unknown }) => {
+            dataRecebida = data;
+            return { id: "p1", status: StatusAndamento.EM_ANDAMENTO };
+          },
+        },
+        membro: {
+          findUnique: async () => ({
+            idUser: "u2",
+            idGrupo: "g1",
+            funcao: Funcao.membro,
+          }),
+        },
+        grupo: { findUnique: async () => ({ nome: "Viagem", encerradoEm: null }) },
+      }),
+    );
 
     await parteService.atualizar("u2", "p1", {
       status: StatusAndamento.EM_ANDAMENTO,

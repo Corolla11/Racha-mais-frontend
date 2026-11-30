@@ -33,6 +33,16 @@ export const auth = betterAuth({
     provider: "postgresql",
   }),
 
+  user: {
+    additionalFields: {
+      deletedAt: {
+        type: "date",
+        required: false,
+        input: false,
+      },
+    },
+  },
+
   databaseHooks: {
     session: {
       create: {
