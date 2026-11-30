@@ -12,6 +12,7 @@
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:seed": "tsx prisma/seed.ts",
+    "postinstall": "prisma generate --schema prisma/schema.prisma",
     "test:unit": "tsx --test \"src/**/*.test.ts\""
   },
   "keywords": [],

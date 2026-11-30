@@ -1,0 +1,46 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "builds": [
+    {
+      "src": "backend/src/app.ts",
+      "use": "@vercel/node"
+    },
+    {
+      "src": "frontend/package.json",
+      "use": "@vercel/static-build",
+      "config": {
+        "distDir": "dist"
+      }
+    }
+  ],
+  "routes": [
+    {
+      "handle": "filesystem"
+    },
+    {
+      "src": "^/(api/auth|webhooks/abacatepay|internal/cron/lembretes|health|uploads|chaves-pix|users|planos|assinaturas|ia|openapi\\.json|reference)(/.*)?$",
+      "dest": "/backend/src/app.ts"
+    },
+    {
+      "src": "^/(grupos|convites|tarefas|partes|notificacoes)(/.*)?$",
+      "missing": [
+        {
+          "type": "header",
+          "key": "accept",
+          "value": ".*text/html.*"
+        }
+      ],
+      "dest": "/backend/src/app.ts"
+    },
+    {
+      "src": "/(.*)",
+      "dest": "/index.html"
+    }
+  ],
+  "crons": [
+    {
+      "path": "/internal/cron/lembretes",
+      "schedule": "0 9 * * *"
+    }
+  ]
+}
