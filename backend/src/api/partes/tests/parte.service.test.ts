@@ -208,6 +208,10 @@ describe("parteService", () => {
       () => parteService.atualizar("u2", "p1", { status: StatusAndamento.EM_ANDAMENTO }),
       409,
     );
+    await esperarAppError(
+      () => parteService.atualizar("criador", "p1", { status: StatusAndamento.AGENDADA }),
+      409,
+    );
     await esperarAppError(() => parteService.atualizar("criador", "p1", { valor: "20.00" }), 409);
     await esperarAppError(() => parteService.remover("criador", "p1"), 409);
   });

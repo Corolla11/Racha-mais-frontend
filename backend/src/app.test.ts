@@ -45,6 +45,8 @@ describe("Scalar e OpenAPI", () => {
   });
 
   it("aplica CORS apenas para origens em BETTER_AUTH_TRUSTED_ORIGINS", async () => {
+    const origTrusted = process.env.BETTER_AUTH_TRUSTED_ORIGINS;
+    process.env.BETTER_AUTH_TRUSTED_ORIGINS = "http://localhost:5173";
     const server = createServer(app);
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
@@ -66,6 +68,11 @@ describe("Scalar e OpenAPI", () => {
       assert.equal(blockedRes.status, 204);
       assert.equal(blockedRes.headers.get("access-control-allow-origin"), null);
     } finally {
+      if (origTrusted === undefined) {
+        delete process.env.BETTER_AUTH_TRUSTED_ORIGINS;
+      } else {
+        process.env.BETTER_AUTH_TRUSTED_ORIGINS = origTrusted;
+      }
       server.close();
     }
   });

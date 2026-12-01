@@ -52,6 +52,7 @@ describe("catálogo e validação do plano Pro", () => {
 describe("assinaturaService.obterDoUsuario", () => {
   afterEach(() => {
     Object.assign(prisma.assinaturaPro, origAssinatura);
+    globalThis.fetch = origFetch;
   });
 
   it("retorna limites Grátis quando não há assinatura ativa e limites Pro quando ATIVA", async () => {
@@ -66,12 +67,105 @@ describe("assinaturaService.obterDoUsuario", () => {
       status: StatusAssinaturaPro.ATIVA,
       valorCentavos: 490,
       checkoutUrl: "https://pay.abacate.test/c1",
+      providerCheckoutId: "bill_1",
       createdAt: new Date("2026-01-01T00:00:00Z"),
       updatedAt: new Date("2026-01-01T00:00:00Z"),
     }));
     const pro = await assinaturaService.obterDoUsuario("u1");
     assert.equal(pro.isPro, true);
     assert.deepEqual(pro.limites, { maxGruposAtivos: 5, maxMembrosPorGrupo: 15 });
+  });
+
+  it("sincroniza assinatura PENDENTE para ATIVA quando AbacatePay já tem assinatura ativa", async () => {
+    process.env.ABACATEPAY_API_KEY = "ak_test";
+    let chamadasFind = 0;
+    mockProp(prisma.assinaturaPro, "findUnique", async () => {
+      chamadasFind += 1;
+      return {
+        ciclo: CicloPlano.mensal,
+        status:
+          chamadasFind === 1
+            ? StatusAssinaturaPro.PENDENTE
+            : StatusAssinaturaPro.ATIVA,
+        valorCentavos: 490,
+        checkoutUrl: "https://pay.abacate.test/bill_1",
+        providerCheckoutId: "bill_1",
+        createdAt: new Date("2026-01-01T00:00:00Z"),
+        updatedAt: new Date("2026-01-01T00:00:00Z"),
+      };
+    });
+    let updateArgs: unknown = null;
+    mockProp(prisma.assinaturaPro, "updateMany", async (args: unknown) => {
+      updateArgs = args;
+      return { count: 1 };
+    });
+    globalThis.fetch = async (url) => {
+      assert.ok(String(url).includes("/subscriptions/list?checkoutId=bill_1"));
+      return new Response(
+        JSON.stringify({
+          success: true,
+          data: [{ id: "subs_1", checkoutId: "bill_1", status: "ACTIVE" }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    };
+
+    const res = await assinaturaService.obterDoUsuario("u1");
+    assert.equal(res.isPro, true);
+    assert.equal(res.assinatura?.status, StatusAssinaturaPro.ATIVA);
+    assert.deepEqual(updateArgs, {
+      where: {
+        idUser: "u1",
+        status: StatusAssinaturaPro.PENDENTE,
+        providerCheckoutId: "bill_1",
+      },
+      data: {
+        status: StatusAssinaturaPro.ATIVA,
+        providerSubscriptionId: "subs_1",
+      },
+    });
+  });
+
+  it("limpa checkoutUrl e marca FALHOU quando checkout pendente expirou na AbacatePay", async () => {
+    process.env.ABACATEPAY_API_KEY = "ak_test";
+    let chamadasFind = 0;
+    mockProp(prisma.assinaturaPro, "findUnique", async () => {
+      chamadasFind += 1;
+      return {
+        ciclo: CicloPlano.mensal,
+        status:
+          chamadasFind === 1
+            ? StatusAssinaturaPro.PENDENTE
+            : StatusAssinaturaPro.FALHOU,
+        valorCentavos: 490,
+        checkoutUrl:
+          chamadasFind === 1 ? "https://pay.abacate.test/bill_exp" : null,
+        providerCheckoutId: "bill_exp",
+        createdAt: new Date("2026-01-01T00:00:00Z"),
+        updatedAt: new Date("2026-01-01T00:00:00Z"),
+      };
+    });
+    mockProp(prisma.assinaturaPro, "updateMany", async () => ({ count: 1 }));
+    globalThis.fetch = async (url) => {
+      if (String(url).includes("/subscriptions/list")) {
+        return new Response(JSON.stringify({ success: true, data: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          success: true,
+          data: { id: "bill_exp", status: "EXPIRED" },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    };
+
+    const res = await assinaturaService.obterDoUsuario("u1");
+    assert.equal(res.isPro, false);
+    assert.equal(res.assinatura?.status, StatusAssinaturaPro.FALHOU);
+    assert.equal(res.assinatura?.checkoutUrl, null);
   });
 });
 

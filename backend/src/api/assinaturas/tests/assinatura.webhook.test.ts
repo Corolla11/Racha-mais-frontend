@@ -168,4 +168,36 @@ describe("assinaturaService.processarWebhook", () => {
       },
     });
   });
+
+  it("ativa assinatura no formato plano data.{id, checkoutId} da AbacatePay v2", async () => {
+    let args: unknown = null;
+    mockTransaction({
+      eventoAbacatePay: { createMany: async () => ({ count: 1 }) },
+      assinaturaPro: {
+        updateMany: async (payload: unknown) => {
+          args = payload;
+          return { count: 1 };
+        },
+      },
+    });
+
+    await assinaturaService.processarWebhook({
+      id: "evt_v2_flat",
+      event: "subscription.completed",
+      apiVersion: 2,
+      devMode: false,
+      data: { id: "sub_v2", checkoutId: "bill_v2", status: "ACTIVE" },
+    });
+
+    assert.deepEqual(args, {
+      where: {
+        providerCheckoutId: "bill_v2",
+        status: StatusAssinaturaPro.PENDENTE,
+      },
+      data: {
+        providerSubscriptionId: "sub_v2",
+        status: StatusAssinaturaPro.ATIVA,
+      },
+    });
+  });
 });

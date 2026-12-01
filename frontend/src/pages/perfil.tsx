@@ -45,7 +45,7 @@ function Perfil() {
   const info = panelInfo[panel];
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || (panel !== "profile" && panel !== "notifications")) return;
     let ativo = true;
     apiRequest<UserProfileApi>(ENDPOINTS.users.me)
       .then((dados) => {
@@ -59,7 +59,7 @@ function Perfil() {
     return () => {
       ativo = false;
     };
-  }, [user]);
+  }, [user, panel]);
 
   async function salvarPreferencias() {
     setAviso("");

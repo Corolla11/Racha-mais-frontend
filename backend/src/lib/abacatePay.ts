@@ -7,7 +7,8 @@ const envelopeSchema = z.object({
   error: z.string().nullable().optional(),
 });
 
-export async function postAbacatePay<T>(
+async function requestAbacatePay<T>(
+  method: "GET" | "POST",
   path: string,
   body: unknown,
   responseSchema: z.ZodType<T>,
@@ -17,17 +18,22 @@ export async function postAbacatePay<T>(
     throw new AppError(503, "AbacatePay não está configurado");
   }
 
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${apiKey}`,
+  };
+  const init: RequestInit = {
+    method,
+    headers,
+    signal: AbortSignal.timeout(15_000),
+  };
+  if (method === "POST") {
+    headers["Content-Type"] = "application/json";
+    init.body = JSON.stringify(body);
+  }
+
   let response: Response;
   try {
-    response = await fetch(`https://api.abacatepay.com/v2${path}`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(15_000),
-    });
+    response = await fetch(`https://api.abacatepay.com/v2${path}`, init);
   } catch (error) {
     if (
       error instanceof Error &&
@@ -75,4 +81,19 @@ export async function postAbacatePay<T>(
   }
 
   return parsedData.data;
+}
+
+export function getAbacatePay<T>(
+  path: string,
+  responseSchema: z.ZodType<T>,
+): Promise<T> {
+  return requestAbacatePay("GET", path, undefined, responseSchema);
+}
+
+export function postAbacatePay<T>(
+  path: string,
+  body: unknown,
+  responseSchema: z.ZodType<T>,
+): Promise<T> {
+  return requestAbacatePay("POST", path, body, responseSchema);
 }

@@ -99,11 +99,11 @@ export default function VerificarEmail() {
     focar(Math.min(colado.length, DIGITOS - 1));
   }
 
-  async function reenviar() {
-    if (!email) return;
+  async function reenviar(emailAlvo = email) {
+    if (!emailAlvo) return;
     setErro("");
     try {
-      await sendEmailVerificationOtp(email);
+      await sendEmailVerificationOtp(emailAlvo);
       setRestante(ESPERA_REENVIO);
       setReenviado(true);
     } catch (error) {
@@ -121,7 +121,7 @@ export default function VerificarEmail() {
     setEmail(valor);
     setEditandoEmail(false);
     setCodigo(Array(DIGITOS).fill(""));
-    void reenviar();
+    void reenviar(valor);
   }
 
   async function confirmar(event: FormEvent<HTMLFormElement>) {
@@ -410,7 +410,7 @@ export default function VerificarEmail() {
                 ) : (
                   <button
                     type="button"
-                    onClick={reenviar}
+                    onClick={() => void reenviar()}
                     disabled={!email}
                     className="flex cursor-pointer items-center gap-1.5 font-label-md text-label-md text-primary transition-colors hover:text-on-surface disabled:cursor-not-allowed disabled:opacity-60"
                   >

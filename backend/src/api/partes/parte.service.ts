@@ -3,7 +3,7 @@ import { Prisma } from "../../generated/prisma/client.js";
 import { Funcao, StatusAndamento } from "../../generated/prisma/enums.js";
 import { exigirAcessoGrupo } from "../../lib/grupo-helpers.js";
 import { comTransacao, prisma } from "../../lib/prisma.js";
-import { criarUrlLeituraAssinada } from "../../lib/s3.js";
+import { criarUrlLeituraAssinada, deletarObjetoS3 } from "../../lib/s3.js";
 import { notificarCobrancasCriadas } from "../notificacoes/notificacao.service.js";
 
 type DadosParte = {
@@ -219,7 +219,8 @@ export const parteService = {
         (k === "motivoContestacao" && alteracoes.motivoContestacao === null),
     );
 
-    return comTransacao(async (tx) => {
+    let comprovanteAnterior: string | null = null;
+    const atualizada = await comTransacao(async (tx) => {
       const parteAtual = await tx.parte.findUnique({
         where: { id },
         select: {
@@ -227,11 +228,13 @@ export const parteService = {
           idUser: true,
           idTarefa: true,
           status: true,
+          comprovanteKey: true,
           tarefa: { select: { id: true, idGrupo: true, idUser: true, valorTotal: true } },
         },
       });
       if (!parteAtual) throw new AppError(404, "Parte não encontrada");
       const tarefaAtual = parteAtual.tarefa;
+      comprovanteAnterior = parteAtual.comprovanteKey ?? null;
 
       const membro = await tx.membro.findUnique({
         where: { idUser_idGrupo: { idUser: idSolicitante, idGrupo: tarefaAtual.idGrupo } },
@@ -267,6 +270,16 @@ export const parteService = {
             "Não é possível alterar uma cobrança já finalizada ou cancelada",
           );
         }
+      } else if (
+        alteracoes.status !== undefined &&
+        alteracoes.status !== parteAtual.status &&
+        (parteAtual.status === StatusAndamento.FINALIZADA ||
+          parteAtual.status === StatusAndamento.CANCELADA)
+      ) {
+        throw new AppError(
+          409,
+          "Não é possível alterar o status de uma cobrança já finalizada ou cancelada",
+        );
       }
 
       await exigirAcessoGrupo(tarefaAtual.idGrupo, { aberto: true, db: tx });
@@ -291,20 +304,34 @@ export const parteService = {
         select: selecaoParte,
       });
     });
+
+    if (
+      alteracoes.comprovanteKey !== undefined &&
+      comprovanteAnterior !== null &&
+      (comprovanteAnterior as string).startsWith("comprovantes/") &&
+      comprovanteAnterior !== alteracoes.comprovanteKey
+    ) {
+      await deletarObjetoS3(comprovanteAnterior);
+    }
+
+    return atualizada;
   },
 
   async remover(idSolicitante: string, id: string) {
+    let comprovanteRemovido: string | null = null;
     await comTransacao(async (tx) => {
       const parteAtual = await tx.parte.findUnique({
         where: { id },
         select: {
           id: true,
           status: true,
+          comprovanteKey: true,
           tarefa: { select: { id: true, idGrupo: true, idUser: true } },
         },
       });
       if (!parteAtual) throw new AppError(404, "Parte não encontrada");
       const tarefaAtual = parteAtual.tarefa;
+      comprovanteRemovido = parteAtual.comprovanteKey ?? null;
 
       const membro = await tx.membro.findUnique({
         where: { idUser_idGrupo: { idUser: idSolicitante, idGrupo: tarefaAtual.idGrupo } },
@@ -325,5 +352,12 @@ export const parteService = {
       }
       await tx.parte.delete({ where: { id } });
     });
+
+    if (
+      comprovanteRemovido !== null &&
+      (comprovanteRemovido as string).startsWith("comprovantes/")
+    ) {
+      await deletarObjetoS3(comprovanteRemovido);
+    }
   },
 };

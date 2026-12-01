@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { SettingsBreadcrumb, SettingsTabs, StatusToast } from "../components/account-panels";
 import AppShell from "../components/app-shell";
@@ -70,11 +70,40 @@ export default function Assinatura({ manage = false }: { manage?: boolean }) {
   const [planosBackend, setPlanosBackend] = useState<PlanoApi[]>([]);
   const [dadosAssinatura, setDadosAssinatura] = useState<AssinaturaUsuarioApi | null>(null);
   const [carregandoAssinatura, setCarregandoAssinatura] = useState(true);
+  const [verificandoPagamento, setVerificandoPagamento] = useState(false);
   const [processando, setProcessando] = useState(false);
   const [cancel, setCancel] = useState(false);
   const [message, setMessage] = useState("");
   const [erro, setErro] = useState("");
   const [openQuestion, setOpenQuestion] = useState<number | null>(null);
+  const statusAnteriorRef = useRef<string | null>(null);
+
+  const consultarAssinatura = useCallback(async (silencioso = false) => {
+    if (!silencioso) setVerificandoPagamento(true);
+    try {
+      const dados = await apiRequest<AssinaturaUsuarioApi>(ENDPOINTS.assinaturas.me);
+      const statusAnterior = statusAnteriorRef.current;
+      const statusNovo = dados.assinatura?.status ?? null;
+      statusAnteriorRef.current = statusNovo;
+      setDadosAssinatura(dados);
+      setErro("");
+      if (statusAnterior === "PENDENTE" && statusNovo === "ATIVA") {
+        setMessage("Assinatura Pro ativada com sucesso!");
+      } else if (
+        statusAnterior === "PENDENTE" &&
+        (statusNovo === "FALHOU" || statusNovo === "CANCELADA")
+      ) {
+        setMessage("O checkout anterior expirou ou foi cancelado. Você pode iniciar um novo checkout.");
+      }
+    } catch (err) {
+      if (!silencioso) {
+        setErro(err instanceof ApiError ? err.message : "Não foi possível consultar sua assinatura.");
+      }
+    } finally {
+      setCarregandoAssinatura(false);
+      if (!silencioso) setVerificandoPagamento(false);
+    }
+  }, []);
 
   useEffect(() => {
     let ativo = true;
@@ -84,27 +113,36 @@ export default function Assinatura({ manage = false }: { manage?: boolean }) {
       })
       .catch(() => {});
 
-    apiRequest<AssinaturaUsuarioApi>(ENDPOINTS.assinaturas.me)
-      .then((dados) => {
-        if (ativo) {
-          setDadosAssinatura(dados);
-          setErro("");
-        }
-      })
-      .catch((err) => {
-        if (ativo) {
-          setDadosAssinatura(null);
-          setErro(err instanceof ApiError ? err.message : "Não foi possível consultar sua assinatura.");
-        }
-      })
-      .finally(() => {
-        if (ativo) setCarregandoAssinatura(false);
-      });
+    void consultarAssinatura(true);
 
     return () => {
       ativo = false;
     };
-  }, []);
+  }, [consultarAssinatura]);
+
+  const statusAssinatura = dadosAssinatura?.assinatura?.status ?? null;
+
+  useEffect(() => {
+    if (statusAssinatura !== "PENDENTE") return;
+
+    const intervalo = window.setInterval(() => {
+      void consultarAssinatura(true);
+    }, 5000);
+
+    const aoFocar = () => {
+      if (document.visibilityState === "visible") {
+        void consultarAssinatura(true);
+      }
+    };
+    window.addEventListener("focus", aoFocar);
+    document.addEventListener("visibilitychange", aoFocar);
+
+    return () => {
+      window.clearInterval(intervalo);
+      window.removeEventListener("focus", aoFocar);
+      document.removeEventListener("visibilitychange", aoFocar);
+    };
+  }, [statusAssinatura, consultarAssinatura]);
 
   async function iniciarUpgradePro() {
     setErro("");
@@ -123,7 +161,10 @@ export default function Assinatura({ manage = false }: { manage?: boolean }) {
       const atualizada = await apiRequest<AssinaturaUsuarioApi>(
         ENDPOINTS.assinaturas.me,
       ).catch(() => null);
-      if (atualizada) setDadosAssinatura(atualizada);
+      if (atualizada) {
+        statusAnteriorRef.current = atualizada.assinatura?.status ?? null;
+        setDadosAssinatura(atualizada);
+      }
       if (res.checkoutUrl) {
         window.open(res.checkoutUrl, "_blank", "noopener,noreferrer");
         setMessage("Checkout aberto em uma nova aba. Conclua o pagamento para ativar o plano Pro.");
@@ -146,6 +187,7 @@ export default function Assinatura({ manage = false }: { manage?: boolean }) {
       const atualizada = await apiRequest<AssinaturaUsuarioApi>(
         ENDPOINTS.assinaturas.me,
       );
+      statusAnteriorRef.current = atualizada.assinatura?.status ?? null;
       setDadosAssinatura(atualizada);
       setCancel(false);
       setMessage("Assinatura cancelada com sucesso.");
@@ -234,15 +276,26 @@ export default function Assinatura({ manage = false }: { manage?: boolean }) {
                     Ver planos <Icon name="arrow_forward" size={18} />
                   </Link>
                   {assinaturaAtual?.status === "PENDENTE" && assinaturaAtual.checkoutUrl && (
-                    <a
-                      href={assinaturaAtual.checkoutUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center justify-center gap-space-xs px-space-lg h-11 rounded-lg bg-primary-fixed text-on-primary-fixed font-label-md text-label-md hover:bg-primary-fixed-dim transition-colors"
-                    >
-                      <Icon name="open_in_new" size={18} />
-                      Retomar pagamento
-                    </a>
+                    <>
+                      <a
+                        href={assinaturaAtual.checkoutUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center justify-center gap-space-xs px-space-lg h-11 rounded-lg bg-primary-fixed text-on-primary-fixed font-label-md text-label-md hover:bg-primary-fixed-dim transition-colors"
+                      >
+                        <Icon name="open_in_new" size={18} />
+                        Retomar pagamento
+                      </a>
+                      <button
+                        type="button"
+                        disabled={verificandoPagamento}
+                        onClick={() => void consultarAssinatura(false)}
+                        className="inline-flex items-center justify-center gap-space-xs px-space-lg h-11 rounded-lg bg-surface-container-low hover:bg-surface-container-high text-on-surface font-label-md text-label-md transition-colors disabled:opacity-60 cursor-pointer"
+                      >
+                        <Icon name="refresh" size={18} />
+                        {verificandoPagamento ? "Verificando..." : "Já paguei"}
+                      </button>
+                    </>
                   )}
                   {podeCancelar && (
                     <button
@@ -366,15 +419,26 @@ export default function Assinatura({ manage = false }: { manage?: boolean }) {
                         <Icon name="settings" size={18} />
                       </Link>
                     ) : pendenteUrl ? (
-                      <a
-                        href={pendenteUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className={`w-full min-h-11 py-3.5 px-5 rounded-lg font-label-md text-label-md flex items-center justify-center gap-2 ${primaryCta}`}
-                      >
-                        <span>Concluir pagamento pendente</span>
-                        <Icon name="open_in_new" size={18} />
-                      </a>
+                      <div className="flex flex-col gap-2">
+                        <a
+                          href={pendenteUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={`w-full min-h-11 py-3.5 px-5 rounded-lg font-label-md text-label-md flex items-center justify-center gap-2 ${primaryCta}`}
+                        >
+                          <span>Concluir pagamento pendente</span>
+                          <Icon name="open_in_new" size={18} />
+                        </a>
+                        <button
+                          type="button"
+                          disabled={verificandoPagamento}
+                          onClick={() => void consultarAssinatura(false)}
+                          className="w-full min-h-10 py-2 px-4 rounded-lg bg-surface-container-low hover:bg-surface-container-high text-on-surface font-label-md text-label-md transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                        >
+                          <Icon name="refresh" size={18} />
+                          <span>{verificandoPagamento ? "Verificando pagamento..." : "Já paguei — verificar agora"}</span>
+                        </button>
+                      </div>
                     ) : (
                       <button
                         type="button"

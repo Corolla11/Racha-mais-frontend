@@ -1,4 +1,9 @@
-import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import {
+  DeleteObjectCommand,
+  GetObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { AppError } from "../errors/AppError.js";
 
@@ -84,4 +89,20 @@ export async function criarUrlLeituraAssinada(params: {
   return getSignedUrl(cliente, command, {
     expiresIn: params.expiresInSeconds ?? 300,
   });
+}
+
+export async function deletarObjetoS3(key: string): Promise<void> {
+  if (!process.env.S3_BUCKET?.trim()) return;
+  try {
+    const cfg = configS3();
+    const cliente = obterClienteS3(cfg);
+    await cliente.send(
+      new DeleteObjectCommand({ Bucket: cfg.bucket, Key: key }),
+    );
+  } catch (error) {
+    console.warn("Falha ao remover objeto antigo no S3", {
+      key,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
 }

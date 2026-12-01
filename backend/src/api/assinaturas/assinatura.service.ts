@@ -7,7 +7,7 @@ import {
   StatusAssinaturaPro,
 } from "../../generated/prisma/enums.js";
 import { AppError } from "../../errors/AppError.js";
-import { postAbacatePay } from "../../lib/abacatePay.js";
+import { getAbacatePay, postAbacatePay } from "../../lib/abacatePay.js";
 import { comTransacao, prisma } from "../../lib/prisma.js";
 
 export const LIMITE_GRUPOS_GRATIS = 2;
@@ -75,17 +75,31 @@ const checkoutExcluidoSchema = z.object({
   id: z.string(),
 });
 
+const abacateSubscriptionListSchema = z.array(
+  z.object({
+    id: z.string(),
+    checkoutId: z.string().nullable().optional(),
+    status: z.string(),
+  }),
+);
+
+const abacateCheckoutGetSchema = z.object({
+  id: z.string(),
+  url: z.string().url().optional(),
+  status: z.string(),
+});
+
+const webhookSubscriptionSchema = z.object({
+  id: z.string().optional(),
+  checkoutId: z.string().nullable().optional(),
+  externalId: z.string().nullable().optional(),
+});
+
 const webhookSchema = z.object({
   id: z.string().min(1),
   event: z.string().min(1),
-  data: z.object({
-    subscription: z
-      .object({
-        id: z.string().optional(),
-        checkoutId: z.string().nullable().optional(),
-        externalId: z.string().nullable().optional(),
-      })
-      .optional(),
+  data: webhookSubscriptionSchema.extend({
+    subscription: webhookSubscriptionSchema.optional(),
   }),
 });
 
@@ -154,6 +168,84 @@ const BENEFICIOS_PRO = [
   "Benefícios aplicados a todos os grupos em que você é dono",
 ];
 
+async function sincronizarCheckoutPendente(
+  idUser: string,
+  providerCheckoutId: string,
+): Promise<boolean> {
+  if (!process.env.ABACATEPAY_API_KEY?.trim()) return false;
+
+  try {
+    const assinaturas = await getAbacatePay(
+      `/subscriptions/list?checkoutId=${encodeURIComponent(providerCheckoutId)}`,
+      abacateSubscriptionListSchema,
+    );
+    const ativa = assinaturas.find(
+      (s) =>
+        s.status.toUpperCase() === "ACTIVE" &&
+        (!s.checkoutId || s.checkoutId === providerCheckoutId),
+    );
+    if (ativa) {
+      const updated = await prisma.assinaturaPro.updateMany({
+        where: {
+          idUser,
+          status: StatusAssinaturaPro.PENDENTE,
+          providerCheckoutId,
+        },
+        data: {
+          status: StatusAssinaturaPro.ATIVA,
+          providerSubscriptionId: ativa.id,
+        },
+      });
+      return updated.count > 0;
+    }
+
+    const checkout = await getAbacatePay(
+      `/subscriptions/checkouts/get?id=${encodeURIComponent(providerCheckoutId)}`,
+      abacateCheckoutGetSchema,
+    );
+    const statusCheckout = checkout.status.toUpperCase();
+    if (
+      statusCheckout === "EXPIRED" ||
+      statusCheckout === "CANCELLED" ||
+      statusCheckout === "REFUNDED"
+    ) {
+      const updated = await prisma.assinaturaPro.updateMany({
+        where: {
+          idUser,
+          status: StatusAssinaturaPro.PENDENTE,
+          providerCheckoutId,
+        },
+        data: {
+          status:
+            statusCheckout === "CANCELLED"
+              ? StatusAssinaturaPro.CANCELADA
+              : StatusAssinaturaPro.FALHOU,
+          checkoutUrl: null,
+        },
+      });
+      return updated.count > 0;
+    }
+  } catch (error) {
+    console.warn("Falha ao sincronizar assinatura pendente com AbacatePay", {
+      idUser,
+      providerCheckoutId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+
+  return false;
+}
+
+const ASSINATURA_USER_SELECT = {
+  ciclo: true,
+  status: true,
+  valorCentavos: true,
+  checkoutUrl: true,
+  providerCheckoutId: true,
+  createdAt: true,
+  updatedAt: true,
+} as const;
+
 export const assinaturaService = {
   listarPlanos() {
     return [
@@ -177,17 +269,37 @@ export const assinaturaService = {
   },
 
   async obterDoUsuario(idUser: string) {
-    const assinatura = await prisma.assinaturaPro.findUnique({
+    let registro = await prisma.assinaturaPro.findUnique({
       where: { idUser },
-      select: {
-        ciclo: true,
-        status: true,
-        valorCentavos: true,
-        checkoutUrl: true,
-        createdAt: true,
-        updatedAt: true,
-      },
+      select: ASSINATURA_USER_SELECT,
     });
+
+    if (
+      registro?.status === StatusAssinaturaPro.PENDENTE &&
+      registro.providerCheckoutId
+    ) {
+      const mudou = await sincronizarCheckoutPendente(
+        idUser,
+        registro.providerCheckoutId,
+      );
+      if (mudou) {
+        registro = await prisma.assinaturaPro.findUnique({
+          where: { idUser },
+          select: ASSINATURA_USER_SELECT,
+        });
+      }
+    }
+
+    const assinatura = registro
+      ? {
+          ciclo: registro.ciclo,
+          status: registro.status,
+          valorCentavos: registro.valorCentavos,
+          checkoutUrl: registro.checkoutUrl,
+          createdAt: registro.createdAt,
+          updatedAt: registro.updatedAt,
+        }
+      : null;
 
     const isPro = assinatura?.status === StatusAssinaturaPro.ATIVA;
 
@@ -197,7 +309,7 @@ export const assinaturaService = {
         maxGruposAtivos: isPro ? LIMITE_GRUPOS_PRO : LIMITE_GRUPOS_GRATIS,
         maxMembrosPorGrupo: isPro ? LIMITE_MEMBROS_PRO : LIMITE_MEMBROS_GRATIS,
       },
-      assinatura: assinatura ?? null,
+      assinatura,
     };
   },
 
@@ -206,58 +318,92 @@ export const assinaturaService = {
     const returnUrl = urlDeCheckout("ABACATEPAY_RETURN_URL");
     const completionUrl = urlDeCheckout("ABACATEPAY_COMPLETION_URL");
 
-    const reserva = await comTransacao(async (tx) => {
-      const existente = await tx.assinaturaPro.findUnique({
-        where: { idUser },
+    const prepararReserva = () =>
+      comTransacao(async (tx) => {
+        const existente = await tx.assinaturaPro.findUnique({
+          where: { idUser },
+        });
+
+        if (existente?.status === StatusAssinaturaPro.ATIVA) {
+          throw new AppError(409, "Você já possui uma assinatura Pro ativa");
+        }
+        if (existente?.status === StatusAssinaturaPro.PENDENTE) {
+          if (existente.ciclo === definirCiclo(ciclo) && existente.checkoutUrl) {
+            return {
+              reaproveitado: true as const,
+              sincronizarCheckoutId: existente.providerCheckoutId,
+              resposta: {
+                checkoutUrl: existente.checkoutUrl,
+                status: existente.status,
+                ciclo: existente.ciclo,
+                valorCentavos: existente.valorCentavos,
+                moeda: "BRL",
+              },
+            };
+          }
+          if (existente.providerCheckoutId && process.env.ABACATEPAY_API_KEY?.trim()) {
+            return {
+              reaproveitado: false as const,
+              sincronizarApenas: existente.providerCheckoutId,
+            };
+          }
+          throw new AppError(
+            409,
+            "Já existe um checkout Pro pendente para sua conta",
+          );
+        }
+
+        const assinatura = existente
+          ? await tx.assinaturaPro.update({
+              where: { idUser },
+              data: {
+                ciclo: definirCiclo(ciclo),
+                status: StatusAssinaturaPro.PENDENTE,
+                valorCentavos: valorDoCiclo(ciclo),
+                providerCheckoutId: null,
+                providerSubscriptionId: null,
+                checkoutUrl: null,
+              },
+            })
+          : await tx.assinaturaPro.create({
+              data: {
+                idUser,
+                ciclo: definirCiclo(ciclo),
+                status: StatusAssinaturaPro.PENDENTE,
+                valorCentavos: valorDoCiclo(ciclo),
+              },
+            });
+
+        return { reaproveitado: false as const, assinatura };
       });
 
-      if (existente?.status === StatusAssinaturaPro.ATIVA) {
-        throw new AppError(409, "Você já possui uma assinatura Pro ativa");
-      }
-      if (existente?.status === StatusAssinaturaPro.PENDENTE) {
-        if (existente.ciclo === definirCiclo(ciclo) && existente.checkoutUrl) {
-          return {
-            reaproveitado: true as const,
-            resposta: {
-              checkoutUrl: existente.checkoutUrl,
-              status: existente.status,
-              ciclo: existente.ciclo,
-              valorCentavos: existente.valorCentavos,
-              moeda: "BRL",
-            },
-          };
-        }
+    let reserva = await prepararReserva();
+    const checkoutParaSincronizar =
+      "sincronizarCheckoutId" in reserva
+        ? reserva.sincronizarCheckoutId
+        : "sincronizarApenas" in reserva
+          ? reserva.sincronizarApenas
+          : null;
+
+    if (checkoutParaSincronizar) {
+      const mudou = await sincronizarCheckoutPendente(
+        idUser,
+        checkoutParaSincronizar,
+      );
+      if (mudou) {
+        reserva = await prepararReserva();
+      } else if ("sincronizarApenas" in reserva) {
         throw new AppError(
           409,
           "Já existe um checkout Pro pendente para sua conta",
         );
       }
-
-      const assinatura = existente
-        ? await tx.assinaturaPro.update({
-            where: { idUser },
-            data: {
-              ciclo: definirCiclo(ciclo),
-              status: StatusAssinaturaPro.PENDENTE,
-              valorCentavos: valorDoCiclo(ciclo),
-              providerCheckoutId: null,
-              providerSubscriptionId: null,
-              checkoutUrl: null,
-            },
-          })
-        : await tx.assinaturaPro.create({
-            data: {
-              idUser,
-              ciclo: definirCiclo(ciclo),
-              status: StatusAssinaturaPro.PENDENTE,
-              valorCentavos: valorDoCiclo(ciclo),
-            },
-          });
-
-      return { reaproveitado: false as const, assinatura };
-    });
+    }
 
     if (reserva.reaproveitado) return reserva.resposta;
+    if (!("assinatura" in reserva) || !reserva.assinatura) {
+      throw new AppError(409, "Já existe um checkout Pro pendente para sua conta");
+    }
     const { assinatura } = reserva;
 
     try {
@@ -421,7 +567,7 @@ export const assinaturaService = {
 
   async processarWebhook(corpo: unknown) {
     const evento = webhookSchema.parse(corpo);
-    const assinatura = evento.data.subscription;
+    const assinatura = evento.data.subscription ?? evento.data;
 
     await prisma.$transaction(async (tx) => {
       const insercaoEvento = await tx.eventoAbacatePay.createMany({
@@ -431,19 +577,21 @@ export const assinaturaService = {
       if (insercaoEvento.count === 0) return;
 
       if (evento.event === "subscription.completed") {
-        if (!assinatura?.id || !assinatura.checkoutId) {
+        if (!assinatura?.id || (!assinatura.checkoutId && !assinatura.externalId)) {
           throw new AppError(400, "Evento de assinatura sem IDs obrigatórios");
         }
-        let resultado = await tx.assinaturaPro.updateMany({
-          where: {
-            providerCheckoutId: assinatura.checkoutId,
-            status: StatusAssinaturaPro.PENDENTE,
-          },
-          data: {
-            providerSubscriptionId: assinatura.id,
-            status: StatusAssinaturaPro.ATIVA,
-          },
-        });
+        let resultado = assinatura.checkoutId
+          ? await tx.assinaturaPro.updateMany({
+              where: {
+                providerCheckoutId: assinatura.checkoutId,
+                status: StatusAssinaturaPro.PENDENTE,
+              },
+              data: {
+                providerSubscriptionId: assinatura.id,
+                status: StatusAssinaturaPro.ATIVA,
+              },
+            })
+          : { count: 0 };
         if (resultado.count === 0 && assinatura.externalId) {
           resultado = await tx.assinaturaPro.updateMany({
             where: {
@@ -451,7 +599,9 @@ export const assinaturaService = {
               status: StatusAssinaturaPro.PENDENTE,
             },
             data: {
-              providerCheckoutId: assinatura.checkoutId,
+              ...(assinatura.checkoutId
+                ? { providerCheckoutId: assinatura.checkoutId }
+                : {}),
               providerSubscriptionId: assinatura.id,
               status: StatusAssinaturaPro.ATIVA,
             },

@@ -40,7 +40,7 @@ export const assinaturaController = {
     const secret =
       typeof req.query.webhookSecret === "string"
         ? req.query.webhookSecret
-        : undefined;
+        : req.get("X-Webhook-Secret");
     if (!verificarSecretWebhook(secret)) {
       return res.status(401).json({ error: "Webhook não autorizado" });
     }

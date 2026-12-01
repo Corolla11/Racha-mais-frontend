@@ -1,7 +1,7 @@
 import { AppError } from "../../errors/AppError.js";
 import { Funcao, StatusAssinaturaPro } from "../../generated/prisma/enums.js";
 import { comTransacao, prisma } from "../../lib/prisma.js";
-import { criarUrlLeituraAssinada } from "../../lib/s3.js";
+import { criarUrlLeituraAssinada, deletarObjetoS3 } from "../../lib/s3.js";
 
 export type AtualizarPerfilDados = {
   name?: string;
@@ -40,11 +40,28 @@ export const userService = {
     ) {
       throw new AppError(400, "Chave de avatar inválida");
     }
-    return prisma.user.update({
+    const anterior =
+      dados.image !== undefined
+        ? (
+            await prisma.user.findUnique({
+              where: { id: idUser },
+              select: { image: true },
+            })
+          )?.image
+        : undefined;
+    const atualizado = await prisma.user.update({
       where: { id: idUser },
       data: dados,
       select: usuarioPublico,
     });
+    if (
+      dados.image !== undefined &&
+      anterior?.startsWith("avatares/") &&
+      anterior !== dados.image
+    ) {
+      await deletarObjetoS3(anterior);
+    }
+    return atualizado;
   },
 
   async desativarConta(idUser: string) {
