@@ -124,6 +124,11 @@ export default function GroupFlows({
     tasks.map((t) => t.concluida),
     entries,
   );
+  const hasAnyPayment = entries.some(
+    (e) => e.payment.status === "informado" || e.payment.status === "confirmado",
+  );
+  const willDeleteOnClose = !hasAnyPayment;
+  const canConfirmClose = willDeleteOnClose || canClose;
   const myPending = entries
     .filter((e) => e.person.id === currentUserId && e.payment.status !== "confirmado")
     .reduce((sum, e) => sum + e.amount, 0);
@@ -264,6 +269,7 @@ export default function GroupFlows({
           paid={paid}
           pending={pending}
           canClose={canClose}
+          willDeleteOnClose={willDeleteOnClose}
           settings={settings}
           entries={entries}
           currentUserId={currentUserId}
@@ -636,7 +642,7 @@ export default function GroupFlows({
 
       {confirmClose && (
         <Overlay
-          title="Confirmar encerramento do grupo?"
+          title={willDeleteOnClose ? "Confirmar exclusão do grupo?" : "Confirmar encerramento do grupo?"}
           description={name}
           onClose={() => setConfirmClose(false)}
           footer={
@@ -647,46 +653,69 @@ export default function GroupFlows({
               <button
                 type="button"
                 className="inline-flex items-center justify-center gap-space-xs rounded-lg bg-secondary px-space-lg py-2.5 font-label-md text-label-md font-bold text-on-secondary shadow-md transition-all hover:bg-secondary/90 disabled:cursor-not-allowed disabled:opacity-50"
-                disabled={!canClose}
+                disabled={!canConfirmClose}
                 onClick={async () => {
-                  if (!canClose) return;
+                  if (!canConfirmClose) return;
+                  let excluido = willDeleteOnClose;
                   if (idGrupo) {
                     try {
-                      await apiRequest(ENDPOINTS.grupos.encerrar(idGrupo), { method: "POST" });
+                      const res = await apiRequest<{ excluido?: boolean }>(
+                        ENDPOINTS.grupos.encerrar(idGrupo),
+                        { method: "POST" },
+                      );
+                      if (typeof res?.excluido === "boolean") excluido = res.excluido;
                     } catch (err) {
                       setMessage(err instanceof ApiError ? err.message : "Não foi possível encerrar o grupo.");
                       setConfirmClose(false);
                       return;
                     }
                   }
+                  if (excluido) {
+                    navigate("/meus-grupos", {
+                      replace: true,
+                      state: { toast: `Grupo "${name}" excluído porque nenhum pagamento foi informado.` },
+                    });
+                    return;
+                  }
                   onCloseGroup();
                   log("Grupo encerrado · todos os pagamentos confirmados");
                   dismiss();
                 }}
               >
-                <Icon name="lock" size={18} />
-                Confirmar Encerramento Definitivo
+                <Icon name={willDeleteOnClose ? "delete_forever" : "lock"} size={18} />
+                {willDeleteOnClose ? "Confirmar Exclusão Definitiva" : "Confirmar Encerramento Definitivo"}
               </button>
             </>
           }
         >
           <div className="flex flex-col gap-space-md">
             <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-secondary-fixed text-secondary shadow-sm">
-              <Icon name="lock" size={32} />
+              <Icon name={willDeleteOnClose ? "delete_forever" : "lock"} size={32} />
             </div>
             <p className="font-body-md text-body-md text-on-surface-variant">
-              O grupo ficará disponível no <strong className="text-on-surface">histórico em modo somente leitura</strong>, com todas as tarefas e pagamentos preservados.
+              {willDeleteOnClose ? (
+                <>
+                  Nenhum pagamento foi informado neste grupo. Ao confirmar,{" "}
+                  <strong className="text-on-surface">o grupo e suas tarefas serão excluídos definitivamente</strong>.
+                </>
+              ) : (
+                <>
+                  O grupo ficará disponível no <strong className="text-on-surface">histórico em modo somente leitura</strong>, com todas as tarefas e pagamentos preservados.
+                </>
+              )}
             </p>
             <div className="flex items-start gap-space-sm rounded-xl bg-surface-container-low p-space-md">
-              <Icon name="verified" size={20} className="mt-0.5 shrink-0 text-primary" />
+              <Icon name={willDeleteOnClose ? "info" : "verified"} size={20} className="mt-0.5 shrink-0 text-primary" />
               <div className="flex flex-col">
                 <span className="font-label-md text-label-md font-semibold text-on-surface">
-                  {canClose ? "Tudo liquidado!" : "Ainda há pendências"}
+                  {willDeleteOnClose ? "Sem pagamentos registrados" : canClose ? "Tudo liquidado!" : "Ainda há pendências"}
                 </span>
                 <span className="font-body-sm text-body-sm text-on-surface-variant">
-                  {canClose
-                    ? `${money(total)} totalmente quitados entre ${activeMembers.length} participantes. Não há valores pendentes.`
-                    : `${money(pending)} aguardando confirmação.`}
+                  {willDeleteOnClose
+                    ? "Como não houve pagamentos informados ou confirmados, não há histórico financeiro para preservar."
+                    : canClose
+                      ? `${money(total)} totalmente quitados entre ${activeMembers.length} participantes. Não há valores pendentes.`
+                      : `${money(pending)} aguardando confirmação.`}
                 </span>
               </div>
             </div>

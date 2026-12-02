@@ -45,6 +45,16 @@ const criarTarefaSchema = tarefaBaseSchema
     "A data final deve ser igual ou posterior à data inicial",
   );
 
+export const tarefaSemGrupoSchema = tarefaBaseSchema
+  .omit({ idGrupo: true })
+  .extend({
+    partes: partesListaSchema.optional(),
+  })
+  .refine(
+    (d) => d.dataFinal >= d.dataInicio,
+    "A data final deve ser igual ou posterior à data inicial",
+  );
+
 const listarTarefasSchema = tarefaBaseSchema
   .pick({ idGrupo: true, tipoTarefa: true, statusAndamento: true })
   .partial();

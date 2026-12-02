@@ -1,8 +1,9 @@
 import type { Request, Response } from "express";
 import { z } from "zod";
+import { tarefaSemGrupoSchema } from "../tarefas/tarefa.controller.js";
 import { grupoService } from "./grupo.service.js";
 
-const grupoSchema = z.object({
+const atualizarGrupoBaseSchema = z.object({
   nome: z
     .string("O nome do grupo é obrigatório")
     .trim()
@@ -11,7 +12,11 @@ const grupoSchema = z.object({
   descricao: z.string("A descrição deve ser um texto").trim().optional(),
 });
 
-const atualizarGrupoSchema = grupoSchema
+const grupoSchema = atualizarGrupoBaseSchema.extend({
+  tarefas: z.array(tarefaSemGrupoSchema).max(20).optional(),
+});
+
+const atualizarGrupoSchema = atualizarGrupoBaseSchema
   .partial()
   .refine(
     (d) => d.nome !== undefined || d.descricao !== undefined,

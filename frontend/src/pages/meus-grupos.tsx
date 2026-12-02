@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import AppShell from "../components/app-shell";
 import Icon from "../components/icon";
 import { ApiError, apiRequest } from "../lib/api";
@@ -20,6 +20,7 @@ type GrupoCartao = {
   subtitulo: string;
   emoji: string;
   status: string;
+  encerrado: boolean;
   tom: Tom;
   destino: { path: string; state?: unknown };
 };
@@ -39,6 +40,7 @@ function deApi(grupo: GrupoApi): GrupoCartao {
     subtitulo: grupo.descricao || "Sem descrição",
     emoji: "👥",
     status: encerrado ? "Encerrado" : "Ativo",
+    encerrado,
     tom: encerrado ? "secondary" : "primary",
     destino: {
       path: `/grupo/${encodeURIComponent(grupo.id)}`,
@@ -57,7 +59,9 @@ const CATEGORIAS_MODAL = [
 
 export default function MeusGrupos() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
+  const toastInicial = (location.state as { toast?: unknown } | null)?.toast;
 
   const [gruposApi, setGruposApi] = useState<GrupoApi[]>([]);
   const [carregando, setCarregando] = useState(true);
@@ -68,10 +72,11 @@ export default function MeusGrupos() {
   const buscaUrl = searchParams.get("busca") ?? "";
   const [buscaUrlAnterior, setBuscaUrlAnterior] = useState(buscaUrl);
   const [busca, setBusca] = useState(buscaUrl);
+  const [filtroStatus, setFiltroStatus] = useState<"todos" | "abertos" | "fechados">("todos");
   const [modalAberto, setModalAberto] = useState(false);
   const [nomeNovo, setNomeNovo] = useState("");
   const [categoriaNova, setCategoriaNova] = useState("viagem");
-  const [aviso, setAviso] = useState("");
+  const [aviso, setAviso] = useState(typeof toastInicial === "string" ? toastInicial : "");
 
   if (buscaUrl !== buscaUrlAnterior) {
     setBuscaUrlAnterior(buscaUrl);
@@ -120,11 +125,18 @@ export default function MeusGrupos() {
   }, [modalAberto]);
 
   const grupos = useMemo(() => gruposApi.map(deApi), [gruposApi]);
+  const totalAbertos = useMemo(() => grupos.filter((g) => !g.encerrado).length, [grupos]);
+  const totalFechados = useMemo(() => grupos.filter((g) => g.encerrado).length, [grupos]);
 
   const gruposVisiveis = useMemo(() => {
     const termo = busca.trim().toLowerCase();
-    return termo ? grupos.filter((grupo) => grupo.nome.toLowerCase().includes(termo)) : grupos;
-  }, [grupos, busca]);
+    return grupos.filter((grupo) => {
+      if (filtroStatus === "abertos" && grupo.encerrado) return false;
+      if (filtroStatus === "fechados" && !grupo.encerrado) return false;
+      if (termo && !grupo.nome.toLowerCase().includes(termo)) return false;
+      return true;
+    });
+  }, [grupos, busca, filtroStatus]);
 
   function abrirModal() {
     setNomeNovo("");
@@ -228,11 +240,43 @@ export default function MeusGrupos() {
               />
             </div>
 
-            {/* Busca */}
+            {/* Busca e filtro abertos/fechados */}
             <div className="flex flex-col items-stretch justify-between gap-space-md rounded-xl bg-surface-container-lowest p-space-md shadow-sm lg:flex-row lg:items-center">
-              <h2 className="font-headline-sm text-headline-sm text-on-surface">
-                Meus Grupos
-              </h2>
+              <div className="flex flex-wrap items-center gap-space-md">
+                <h2 className="font-headline-sm text-headline-sm text-on-surface">
+                  Meus Grupos
+                </h2>
+                <div
+                  role="group"
+                  aria-label="Filtrar grupos por status"
+                  className="inline-flex items-center gap-1 rounded-full bg-surface-container-low p-1"
+                >
+                  {(
+                    [
+                      { id: "todos", label: `Todos (${grupos.length})` },
+                      { id: "abertos", label: `Abertos (${totalAbertos})` },
+                      { id: "fechados", label: `Fechados (${totalFechados})` },
+                    ] as const
+                  ).map((item) => {
+                    const ativo = filtroStatus === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        aria-pressed={ativo}
+                        onClick={() => setFiltroStatus(item.id)}
+                        className={`cursor-pointer rounded-full px-3 py-1 font-label-sm text-label-sm font-semibold transition-colors ${
+                          ativo
+                            ? "bg-primary-container text-on-primary shadow-sm"
+                            : "text-on-surface-variant hover:text-on-surface"
+                        }`}
+                      >
+                        {item.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
               <div className="relative flex-1 sm:w-64 sm:flex-none">
                 <Icon
                   name="search"

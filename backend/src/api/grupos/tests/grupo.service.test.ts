@@ -123,14 +123,15 @@ describe("grupoService", () => {
     await esperarAppError(() => grupoService.atualizar("u-membro", "g1", { nome: "Novo" }), 403);
   });
 
-  it("impede exclusão de grupo com cobranças e permite encerrar para manter histórico", async () => {
+  it("impede exclusão de grupo com pagamentos e permite encerrar para manter histórico", async () => {
     let deleteCalls = 0;
     let encerradoAtualizado = false;
     mockProp(prisma, "$transaction", async (cb: (tx: unknown) => Promise<unknown>) =>
       cb({
         parte: {
-          count: async ({ where }: { where?: { status?: unknown } }) =>
-            where?.status ? 0 : 1,
+          count: async ({ where }: { where?: { status?: { in?: unknown; notIn?: unknown } } }) =>
+            where?.status?.in ? 1 : 0,
+          findMany: async () => [],
         },
         tarefa: { count: async () => 0 },
         grupo: {
@@ -156,8 +157,83 @@ describe("grupoService", () => {
     await esperarAppError(() => grupoService.excluir("u-dono", "g1"), 409);
     assert.equal(deleteCalls, 0);
 
-    await grupoService.encerrar("u-dono", "g1");
+    const encerrado = await grupoService.encerrar("u-dono", "g1");
     assert.equal(encerradoAtualizado, true);
+    assert.equal(encerrado.excluido, false);
+  });
+
+  it("exclui o grupo ao encerrar quando nenhum pagamento foi informado ou confirmado", async () => {
+    let deleteCalls = 0;
+    mockProp(prisma, "$transaction", async (cb: (tx: unknown) => Promise<unknown>) =>
+      cb({
+        parte: {
+          count: async () => 0,
+          findMany: async () => [],
+        },
+        grupo: {
+          findUnique: async () => ({
+            id: "g1",
+            nome: "Viagem",
+            encerradoEm: null,
+            membros: [{ idUser: "u-dono", idGrupo: "g1", funcao: Funcao.dono }],
+          }),
+          findUniqueOrThrow: async () => ({ id: "g1", encerradoEm: null }),
+          delete: async () => {
+            deleteCalls += 1;
+            return {};
+          },
+        },
+      }),
+    );
+
+    const res = await grupoService.encerrar("u-dono", "g1");
+    assert.deepEqual(res, { id: "g1", excluido: true });
+    assert.equal(deleteCalls, 1);
+
+    await grupoService.excluir("u-dono", "g1");
+    assert.equal(deleteCalls, 2);
+  });
+
+  it("cria grupo e tarefas iniciais atomicamente na mesma transação", async () => {
+    let tarefasInseridas: unknown[] = [];
+    mockProp(prisma, "$transaction", async (cb: (tx: unknown) => Promise<unknown>) =>
+      cb({
+        assinaturaPro: { findUnique: async () => null },
+        grupo: {
+          count: async () => 0,
+          create: async () => ({ id: "g-novo", nome: "Churrasco" }),
+        },
+        tarefa: {
+          createMany: async ({ data }: { data: unknown[] }) => {
+            tarefasInseridas = data;
+            return { count: data.length };
+          },
+        },
+      }),
+    );
+
+    const inicio = new Date("2026-12-02T12:00:00.000Z");
+    const fim = new Date("2026-12-09T12:00:00.000Z");
+    const grupo = await grupoService.criar("u1", {
+      nome: "Churrasco",
+      tarefas: [
+        {
+          nome: "Carne",
+          valorTotal: 200,
+          dataInicio: inicio,
+          dataFinal: fim,
+          tipoTarefa: "contribuinte",
+          recorrencia: "semanal",
+        },
+      ],
+    });
+
+    assert.equal(grupo.id, "g-novo");
+    assert.equal(tarefasInseridas.length, 1);
+    assert.equal(
+      (tarefasInseridas[0] as { proximaGeracaoEm?: Date }).proximaGeracaoEm,
+      fim,
+    );
   });
 
   it("bloqueia encerramento para não-dono e é idempotente quando já encerrado", async () => {
@@ -192,7 +268,7 @@ describe("grupoService", () => {
 
     await esperarAppError(() => grupoService.encerrar("u-membro", "g1"), 403);
     const res = await grupoService.encerrar("u-dono", "g1");
-    assert.equal(res, jaEncerrado);
+    assert.deepEqual(res, { ...jaEncerrado, excluido: false });
     assert.equal(updateCalls, 0);
   });
 
@@ -209,7 +285,10 @@ describe("grupoService", () => {
           findUniqueOrThrow: async () => ({ id: "g1", encerradoEm: null }),
         },
         tarefa: { count: async () => 1 },
-        parte: { count: async () => 0 },
+        parte: {
+          count: async ({ where }: { where?: { status?: { in?: unknown } } }) =>
+            where?.status?.in ? 1 : 0,
+        },
       }),
     );
     await esperarAppError(() => grupoService.encerrar("u-dono", "g1"), 409);

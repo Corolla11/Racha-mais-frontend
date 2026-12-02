@@ -187,34 +187,20 @@ export default function EscolherCriacao() {
     setError("");
     setCreating(true);
     try {
-      const novoGrupo = await apiRequest<{ id: string; nome: string }>(
-        ENDPOINTS.grupos.base,
-        {
-          method: "POST",
-          body: {
-            nome: rascunho.nome.trim(),
-            descricao: rascunho.descricao.trim(),
-          },
-        },
-      );
-
       const agora = new Date();
-      for (const tarefa of rascunho.tarefas) {
-        const nome = tarefa.nome.trim();
-        if (!nome) continue;
-        const dias =
-          tarefa.recorrencia === "mensal"
-            ? 30
-            : tarefa.recorrencia === "semanal"
-              ? 7
-              : 1;
-        const dataFinal = new Date(agora.getTime() + dias * 86_400_000);
-        const valor = Number(tarefa.valorTotal) > 0 ? Number(tarefa.valorTotal) : 0;
-        await apiRequest(ENDPOINTS.tarefas.base, {
-          method: "POST",
-          body: {
-            idGrupo: novoGrupo.id,
-            nome,
+      const tarefasPayload = rascunho.tarefas
+        .filter((tarefa) => tarefa.nome.trim().length > 0)
+        .map((tarefa) => {
+          const dias =
+            tarefa.recorrencia === "mensal"
+              ? 30
+              : tarefa.recorrencia === "semanal"
+                ? 7
+                : 1;
+          const dataFinal = new Date(agora.getTime() + dias * 86_400_000);
+          const valor = Number(tarefa.valorTotal) > 0 ? Number(tarefa.valorTotal) : 0;
+          return {
+            nome: tarefa.nome.trim(),
             descricao: tarefa.descricao.trim() || undefined,
             valorTotal: valor > 0 ? valor : undefined,
             dataInicio: agora.toISOString(),
@@ -222,9 +208,20 @@ export default function EscolherCriacao() {
             tipoTarefa: valor > 0 ? "contribuinte" : "comum",
             statusAndamento: "AGENDADA",
             recorrencia: tarefa.recorrencia ?? "nenhuma",
+          };
+        });
+
+      const novoGrupo = await apiRequest<{ id: string; nome: string }>(
+        ENDPOINTS.grupos.base,
+        {
+          method: "POST",
+          body: {
+            nome: rascunho.nome.trim(),
+            descricao: rascunho.descricao.trim(),
+            ...(tarefasPayload.length > 0 ? { tarefas: tarefasPayload } : {}),
           },
-        }).catch(() => {});
-      }
+        },
+      );
 
       navigate(`/grupo/${encodeURIComponent(novoGrupo.id)}`, {
         state: { nomeGrupo: novoGrupo.nome },
