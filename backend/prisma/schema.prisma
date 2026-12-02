@@ -135,19 +135,28 @@ enum StatusAndamento {
   CANCELADA
 }
 
+enum RecorrenciaTarefa {
+  nenhuma
+  semanal
+  mensal
+}
+
 model Tarefa {
-  id              String          @id @default(cuid())
-  idGrupo         String
-  idUser          String
-  nome            String
-  descricao       String          @default("")
-  valorTotal      Decimal         @default(0.0) @db.Decimal(12, 2)
-  dataInicio      DateTime
-  dataFinal       DateTime
-  tipoTarefa      TipoTarefa
-  statusAndamento StatusAndamento @default(AGENDADA)
-  createdAt       DateTime        @default(now())
-  updatedAt       DateTime        @updatedAt
+  id               String            @id @default(cuid())
+  idGrupo          String
+  idUser           String
+  nome             String
+  descricao        String            @default("")
+  valorTotal       Decimal           @default(0.0) @db.Decimal(12, 2)
+  dataInicio       DateTime
+  dataFinal        DateTime
+  tipoTarefa       TipoTarefa
+  statusAndamento  StatusAndamento   @default(AGENDADA)
+  recorrencia      RecorrenciaTarefa @default(nenhuma)
+  proximaGeracaoEm DateTime?
+  chaveRecorrencia String?           @unique
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
 
   grupo   Grupo   @relation(fields: [idGrupo], references: [id], onDelete: Cascade)
   criador User    @relation("TarefaCriador", fields: [idUser], references: [id], onDelete: Cascade)
@@ -158,6 +167,7 @@ model Tarefa {
   @@index([idUser])
   @@index([idUser, idGrupo])
   @@index([dataFinal])
+  @@index([proximaGeracaoEm])
   @@map("tarefa")
 }
 

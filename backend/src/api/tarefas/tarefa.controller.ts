@@ -1,6 +1,6 @@
 import type { Request, Response } from "express";
 import { z } from "zod";
-import { StatusAndamento, TipoTarefa } from "../../generated/prisma/enums.js";
+import { RecorrenciaTarefa, StatusAndamento, TipoTarefa } from "../../generated/prisma/enums.js";
 import { tarefaService } from "./tarefa.service.js";
 
 const tarefaBaseSchema = z.object({
@@ -12,6 +12,7 @@ const tarefaBaseSchema = z.object({
   dataFinal: z.coerce.date("A data final é inválida"),
   tipoTarefa: z.enum(TipoTarefa, "Tipo de tarefa inválido"),
   statusAndamento: z.enum(StatusAndamento, "Status de andamento inválido").optional(),
+  recorrencia: z.enum(RecorrenciaTarefa, "Recorrência inválida").optional(),
 });
 
 const parteSyncSchema = z

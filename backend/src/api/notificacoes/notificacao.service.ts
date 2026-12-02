@@ -213,12 +213,14 @@ export const notificacaoService = {
 
 export function iniciarAgendadorDeNotificacoes(
   intervaloMs = 15 * 60 * 1000,
+  antesDeExecutar?: () => Promise<unknown>,
 ): () => void {
   let executando = false;
   const executar = async () => {
     if (executando) return;
     executando = true;
     try {
+      if (antesDeExecutar) await antesDeExecutar();
       const resultado = await notificacaoService.emitirLembretesDePrazo();
       if (resultado.count > 0) {
         console.info(`Lembretes de prazo criados: ${resultado.count}`);

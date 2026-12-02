@@ -273,6 +273,7 @@ export default function Grupo({ memberMode: initialMemberMode = false }: { membe
               dataFinal: dataFinal.toISOString(),
               tipoTarefa: atualizada.possuiDespesa ? "contribuinte" : "comum",
               statusAndamento: atualizada.concluida ? "FINALIZADA" : "AGENDADA",
+              recorrencia: atualizada.recorrencia ?? "nenhuma",
               ...(partesPayload.length > 0 ? { partes: partesPayload } : {}),
             },
           });
@@ -303,6 +304,7 @@ export default function Grupo({ memberMode: initialMemberMode = false }: { membe
               valorTotal: valorNovo,
               dataFinal: dataFinal.toISOString(),
               statusAndamento: atualizada.concluida ? "FINALIZADA" : "EM_ANDAMENTO",
+              recorrencia: atualizada.recorrencia ?? "nenhuma",
               partes: partesPayload,
             },
           });
@@ -775,6 +777,12 @@ export default function Grupo({ memberMode: initialMemberMode = false }: { membe
                             {status.texto}
                           </span>
                         </div>
+                        {tarefa.recorrencia && tarefa.recorrencia !== "nenhuma" && (
+                          <span className="w-fit inline-flex items-center gap-1 rounded-full bg-tertiary-fixed/60 px-2.5 py-0.5 font-label-sm text-label-sm font-semibold text-on-tertiary-fixed">
+                            <Icon name="repeat" size={14}/>
+                            {tarefa.recorrencia === "semanal" ? "Semanal" : "Mensal"}
+                          </span>
+                        )}
                         <div className="mt-1">
                           <h3 className="font-headline-sm text-headline-sm text-on-surface font-bold leading-snug">{tarefa.titulo}</h3>
                           {tarefa.descricao && <p className="font-body-sm text-body-sm text-on-surface-variant mt-0.5 line-clamp-2">{tarefa.descricao}</p>}

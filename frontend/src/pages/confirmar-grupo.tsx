@@ -150,6 +150,7 @@ export default function ConfirmarGrupo() {
               dataFinal: dataFinal.toISOString(),
               tipoTarefa: item.valor > 0 ? "contribuinte" : "comum",
               statusAndamento: item.pago ? "FINALIZADA" : "AGENDADA",
+              recorrencia: item.recorrencia ?? "nenhuma",
             },
           });
 

@@ -3,6 +3,7 @@ import type { Request, Response } from "express";
 import { z } from "zod";
 import { AppError } from "../../errors/AppError.js";
 import { notificacaoService } from "./notificacao.service.js";
+import { tarefaService } from "../tarefas/tarefa.service.js";
 
 export function verificarCronSecret(authorization: string | undefined): boolean {
   const esperado = process.env.CRON_SECRET?.trim();
@@ -67,7 +68,12 @@ export const notificacaoController = {
     if (!verificarCronSecret(req.get("authorization"))) {
       return res.status(401).json({ error: "Não autorizado" });
     }
+    const recorrentes = await tarefaService.gerarTarefasRecorrentes();
     const resultado = await notificacaoService.emitirLembretesDePrazo();
-    res.status(200).json({ ok: true, count: resultado.count });
+    res.status(200).json({
+      ok: true,
+      count: resultado.count,
+      recorrentesCriadas: recorrentes.criadas,
+    });
   },
 };

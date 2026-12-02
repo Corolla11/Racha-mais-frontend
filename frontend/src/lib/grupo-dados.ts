@@ -24,6 +24,7 @@ export type TarefaDetalheApi = {
   dataInicio: string;
   dataFinal: string;
   statusAndamento: "AGENDADA" | "EM_ANDAMENTO" | "FINALIZADA" | "ATRASADA" | "CANCELADA";
+  recorrencia?: "nenhuma" | "semanal" | "mensal";
   partes?: {
     id: string;
     idUser: string | null;
@@ -272,6 +273,7 @@ export function mapearTarefasDoGrupo(
       comprovante: "",
       concluida: t.statusAndamento === "FINALIZADA",
       emAndamento: t.statusAndamento === "EM_ANDAMENTO",
+      recorrencia: t.recorrencia ?? "nenhuma",
     };
   });
 

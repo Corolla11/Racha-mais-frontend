@@ -3,6 +3,8 @@ import { Link, useNavigate } from "react-router-dom";
 import AppShell from "../components/app-shell";
 import Icon from "../components/icon";
 import { ApiError, apiRequest } from "../lib/api";
+import { ENDPOINTS } from "../lib/endpoints";
+import { money } from "../lib/finance";
 
 type Preset = {
   id: string;
@@ -107,10 +109,18 @@ const RECURSOS_MANUAL = [
   "Personalização detalhada",
 ];
 
+type TarefaRascunhoIA = {
+  nome: string;
+  descricao: string;
+  valorTotal: number;
+  recorrencia: "nenhuma" | "semanal" | "mensal";
+};
+
 type RascunhoGrupo = {
   nome: string;
   descricao: string;
   categoria?: string;
+  tarefas: TarefaRascunhoIA[];
 };
 
 export default function EscolherCriacao() {
@@ -152,11 +162,14 @@ export default function EscolherCriacao() {
     setError("");
     setLoading(true);
     try {
-      const resultado = await apiRequest<RascunhoGrupo>("/ia/grupos/rascunho", {
+      const resultado = await apiRequest<RascunhoGrupo>(ENDPOINTS.ia.sugerirGrupo, {
         method: "POST",
         body: { prompt: descricao.trim() },
       });
-      setRascunho(resultado);
+      setRascunho({
+        ...resultado,
+        tarefas: Array.isArray(resultado.tarefas) ? resultado.tarefas : [],
+      });
     } catch (requestError) {
       setError(
         requestError instanceof ApiError
@@ -174,14 +187,48 @@ export default function EscolherCriacao() {
     setError("");
     setCreating(true);
     try {
-      await apiRequest("/grupos", {
-        method: "POST",
-        body: {
-          nome: rascunho.nome,
-          descricao: rascunho.descricao,
+      const novoGrupo = await apiRequest<{ id: string; nome: string }>(
+        ENDPOINTS.grupos.base,
+        {
+          method: "POST",
+          body: {
+            nome: rascunho.nome.trim(),
+            descricao: rascunho.descricao.trim(),
+          },
         },
+      );
+
+      const agora = new Date();
+      for (const tarefa of rascunho.tarefas) {
+        const nome = tarefa.nome.trim();
+        if (!nome) continue;
+        const dias =
+          tarefa.recorrencia === "mensal"
+            ? 30
+            : tarefa.recorrencia === "semanal"
+              ? 7
+              : 1;
+        const dataFinal = new Date(agora.getTime() + dias * 86_400_000);
+        const valor = Number(tarefa.valorTotal) > 0 ? Number(tarefa.valorTotal) : 0;
+        await apiRequest(ENDPOINTS.tarefas.base, {
+          method: "POST",
+          body: {
+            idGrupo: novoGrupo.id,
+            nome,
+            descricao: tarefa.descricao.trim() || undefined,
+            valorTotal: valor > 0 ? valor : undefined,
+            dataInicio: agora.toISOString(),
+            dataFinal: dataFinal.toISOString(),
+            tipoTarefa: valor > 0 ? "contribuinte" : "comum",
+            statusAndamento: "AGENDADA",
+            recorrencia: tarefa.recorrencia ?? "nenhuma",
+          },
+        }).catch(() => {});
+      }
+
+      navigate(`/grupo/${encodeURIComponent(novoGrupo.id)}`, {
+        state: { nomeGrupo: novoGrupo.nome },
       });
-      navigate("/meus-grupos");
     } catch (requestError) {
       setError(
         requestError instanceof ApiError
@@ -399,6 +446,140 @@ export default function EscolherCriacao() {
                 />
               </div>
 
+              <div className="flex flex-col gap-space-xs">
+                <div className="flex flex-wrap items-center justify-between gap-space-xs">
+                  <div className="flex items-center gap-space-xs">
+                    <span className="font-label-sm text-label-sm font-semibold uppercase tracking-wider text-outline">
+                      Tarefas sugeridas ({rascunho.tarefas.length})
+                    </span>
+                    {rascunho.tarefas.some((t) => Number(t.valorTotal) > 0) && (
+                      <span className="rounded-full bg-primary-fixed px-2.5 py-0.5 font-label-sm text-label-sm font-semibold text-on-primary-fixed">
+                        {money(
+                          rascunho.tarefas.reduce(
+                            (acc, t) => acc + (Number(t.valorTotal) > 0 ? Number(t.valorTotal) : 0),
+                            0,
+                          ),
+                        )}
+                      </span>
+                    )}
+                  </div>
+                  {rascunho.tarefas.length < 10 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setRascunho({
+                          ...rascunho,
+                          tarefas: [
+                            ...rascunho.tarefas,
+                            { nome: "", descricao: "", valorTotal: 0, recorrencia: "nenhuma" },
+                          ],
+                        })
+                      }
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-surface-container-high px-space-sm py-1.5 font-label-sm text-label-sm font-semibold text-on-surface transition-colors hover:bg-surface-variant"
+                    >
+                      <Icon name="add" size={16} />
+                      <span>Adicionar tarefa</span>
+                    </button>
+                  )}
+                </div>
+
+                {rascunho.tarefas.length === 0 ? (
+                  <p className="rounded-lg bg-surface-container-lowest p-space-md font-body-sm text-body-sm text-on-surface-variant">
+                    Nenhuma tarefa inicial. Você pode adicionar acima ou criar depois no grupo.
+                  </p>
+                ) : (
+                  <div className="flex flex-col gap-space-xs">
+                    {rascunho.tarefas.map((tarefa, idx) => (
+                      <div
+                        key={idx}
+                        className="flex flex-col gap-space-xs rounded-lg bg-surface-container-lowest p-space-sm shadow-xs sm:p-space-md"
+                      >
+                        <div className="flex items-center gap-space-xs">
+                          <input
+                            required
+                            maxLength={100}
+                            aria-label={`Nome da tarefa ${idx + 1}`}
+                            placeholder="Nome da tarefa"
+                            value={tarefa.nome}
+                            onChange={(event) => {
+                              const proximas = [...rascunho.tarefas];
+                              proximas[idx] = { ...tarefa, nome: event.target.value };
+                              setRascunho({ ...rascunho, tarefas: proximas });
+                            }}
+                            className="w-full rounded-lg bg-surface-container-low px-space-sm py-2 font-body-md text-body-md text-on-surface transition-all focus:bg-surface-container-lowest focus:outline-none focus:ring-2 focus:ring-primary-container"
+                          />
+                          <button
+                            type="button"
+                            aria-label={`Remover tarefa ${idx + 1}`}
+                            onClick={() =>
+                              setRascunho({
+                                ...rascunho,
+                                tarefas: rascunho.tarefas.filter((_, i) => i !== idx),
+                              })
+                            }
+                            className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-lg text-outline transition-colors hover:bg-error-container/50 hover:text-error"
+                          >
+                            <Icon name="delete" size={18} />
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-1 gap-space-xs sm:grid-cols-3">
+                          <input
+                            maxLength={500}
+                            aria-label={`Descrição da tarefa ${idx + 1}`}
+                            placeholder="Descrição opcional"
+                            value={tarefa.descricao}
+                            onChange={(event) => {
+                              const proximas = [...rascunho.tarefas];
+                              proximas[idx] = { ...tarefa, descricao: event.target.value };
+                              setRascunho({ ...rascunho, tarefas: proximas });
+                            }}
+                            className="rounded-lg bg-surface-container-low px-space-sm py-2 font-body-sm text-body-sm text-on-surface transition-all focus:bg-surface-container-lowest focus:outline-none focus:ring-2 focus:ring-primary-container"
+                          />
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            aria-label={`Valor da tarefa ${idx + 1}`}
+                            placeholder="Valor (R$)"
+                            value={tarefa.valorTotal || ""}
+                            onChange={(event) => {
+                              const proximas = [...rascunho.tarefas];
+                              const num = Number(event.target.value);
+                              proximas[idx] = {
+                                ...tarefa,
+                                valorTotal: Number.isFinite(num) && num >= 0 ? num : 0,
+                              };
+                              setRascunho({ ...rascunho, tarefas: proximas });
+                            }}
+                            className="rounded-lg bg-surface-container-low px-space-sm py-2 font-body-sm text-body-sm text-on-surface transition-all focus:bg-surface-container-lowest focus:outline-none focus:ring-2 focus:ring-primary-container"
+                          />
+                          <select
+                            aria-label={`Recorrência da tarefa ${idx + 1}`}
+                            value={tarefa.recorrencia}
+                            onChange={(event) => {
+                              const proximas = [...rascunho.tarefas];
+                              proximas[idx] = {
+                                ...tarefa,
+                                recorrencia: event.target.value as TarefaRascunhoIA["recorrencia"],
+                              };
+                              setRascunho({ ...rascunho, tarefas: proximas });
+                            }}
+                            className="cursor-pointer rounded-lg bg-surface-container-low px-space-sm py-2 font-body-sm text-body-sm text-on-surface transition-all focus:bg-surface-container-lowest focus:outline-none focus:ring-2 focus:ring-primary-container"
+                          >
+                            <option value="nenhuma">Não repetir</option>
+                            <option value="semanal">Semanal</option>
+                            <option value="mensal">Mensal</option>
+                          </select>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <p className="font-body-sm text-body-sm text-on-surface-variant">
+                  Participantes e divisão de cotas são definidos por você após criar o grupo.
+                </p>
+              </div>
+
               <div className="flex flex-col items-start justify-between gap-space-md sm:flex-row sm:items-center">
                 <div className="flex items-start gap-space-xs font-label-sm text-label-sm text-on-surface-variant">
                   <Icon name="verified_user" size={16} className="mt-0.5 shrink-0 text-tertiary-container" />
@@ -411,6 +592,19 @@ export default function EscolherCriacao() {
                       nome: rascunho.nome || descricao.slice(0, 40),
                       categoria: rascunho.categoria || "viagem",
                       descricao: rascunho.descricao || descricao,
+                      itens: rascunho.tarefas
+                        .filter((t) => t.nome.trim())
+                        .map((t, index) => ({
+                          id: index + 1,
+                          titulo: t.nome.trim(),
+                          tipo: "tarefa" as const,
+                          responsavel: "",
+                          detalhe: t.descricao.trim(),
+                          descricao: t.descricao.trim(),
+                          valor: Number(t.valorTotal) > 0 ? Number(t.valorTotal) : 0,
+                          pago: false,
+                          recorrencia: t.recorrencia,
+                        })),
                     }}
                     className="flex shrink-0 items-center justify-center gap-space-xs rounded-lg bg-surface-container-high px-space-md py-2 font-label-md text-label-md text-on-surface transition-colors hover:bg-surface-variant"
                   >

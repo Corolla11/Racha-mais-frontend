@@ -4,6 +4,7 @@ import { AppError, ForbiddenError } from "../../../errors/AppError.js";
 import { Prisma } from "../../../generated/prisma/client.js";
 import {
   Funcao,
+  RecorrenciaTarefa,
   StatusAndamento,
   TipoNotificacao,
   TipoTarefa,
@@ -12,7 +13,7 @@ import {
 process.env.DATABASE_URL ??= "postgresql://localhost:5432/racha_test";
 
 const { prisma } = await import("../../../lib/prisma.js");
-const { tarefaService } = await import("../tarefa.service.js");
+const { avancarDataRecorrencia, tarefaService } = await import("../tarefa.service.js");
 
 function mockProp(obj: object, prop: string, value: unknown) {
   Object.defineProperty(obj, prop, { value, configurable: true, writable: true });
@@ -407,5 +408,86 @@ describe("tarefaService", () => {
     mockExcluir(0);
     await tarefaService.excluir("u1", "t1");
     assert.equal(deleted, true);
+  });
+
+  it("avancarDataRecorrencia avança +7d para semanal e ajusta fim de mês em mensal", () => {
+    const sem = avancarDataRecorrencia(new Date("2026-03-01T12:00:00.000Z"), "semanal");
+    assert.equal(sem.toISOString(), "2026-03-08T12:00:00.000Z");
+
+    const jan31 = avancarDataRecorrencia(new Date("2026-01-31T15:30:00.000Z"), "mensal");
+    assert.equal(jan31.toISOString(), "2026-02-28T15:30:00.000Z");
+  });
+
+  it("gerarTarefasRecorrentes clona tarefa vencida, partes de membros ativos e limpa proximaGeracaoEm da origem", async () => {
+    const agora = new Date("2026-03-10T10:00:00.000Z");
+    const dataInicio = new Date("2026-03-02T10:00:00.000Z");
+    const dataFinal = new Date("2026-03-09T10:00:00.000Z");
+
+    let criadaArgs: unknown = null;
+    let origemAtualizada = false;
+
+    mockProp(prisma.tarefa, "findMany", async () => [
+      {
+        id: "t-origem",
+        idGrupo: "g1",
+        idUser: "u1",
+        nome: "Aluguel",
+        descricao: "Mensal",
+        valorTotal: new Prisma.Decimal("1000.00"),
+        dataInicio,
+        dataFinal,
+        tipoTarefa: TipoTarefa.contribuinte,
+        recorrencia: RecorrenciaTarefa.mensal,
+        partes: [
+          { idUser: "u1", valor: new Prisma.Decimal("500.00"), descricao: "Cota" },
+          { idUser: "u2", valor: new Prisma.Decimal("500.00"), descricao: "Cota" },
+          { idUser: "u-removido", valor: new Prisma.Decimal("0.00"), descricao: "" },
+        ],
+        grupo: {
+          nome: "Casa",
+          membros: [
+            { idUser: "u1", user: { notificarDespesas: true, deletedAt: null } },
+            { idUser: "u2", user: { notificarDespesas: true, deletedAt: null } },
+          ],
+        },
+      },
+    ]);
+
+    mockProp(prisma, "$transaction", async (cb: (tx: unknown) => Promise<unknown>) =>
+      cb({
+        tarefa: {
+          findUnique: async () => ({
+            proximaGeracaoEm: dataFinal,
+            recorrencia: RecorrenciaTarefa.mensal,
+            statusAndamento: StatusAndamento.FINALIZADA,
+          }),
+          create: async (args: unknown) => {
+            criadaArgs = args;
+            return {
+              id: "t-nova",
+              partes: [
+                { id: "p-n1", idUser: "u1", valor: new Prisma.Decimal("500.00") },
+                { id: "p-n2", idUser: "u2", valor: new Prisma.Decimal("500.00") },
+              ],
+            };
+          },
+          update: async ({ where, data }: { where: { id: string }; data: { proximaGeracaoEm: null } }) => {
+            if (where.id === "t-origem" && data.proximaGeracaoEm === null) {
+              origemAtualizada = true;
+            }
+            return {};
+          },
+        },
+        user: { findMany: async () => [{ id: "u1" }, { id: "u2" }] },
+        notificacao: { createMany: async () => ({ count: 1 }) },
+      }),
+    );
+
+    const res = await tarefaService.gerarTarefasRecorrentes(agora);
+    assert.deepEqual(res, { criadas: 1 });
+    assert.equal(origemAtualizada, true);
+    const dataCriada = (criadaArgs as { data: Record<string, unknown> }).data;
+    assert.equal(dataCriada.chaveRecorrencia, "t-origem:2026-04-09T10:00:00.000Z");
+    assert.equal((dataCriada.partes as { create: unknown[] }).create.length, 2);
   });
 });

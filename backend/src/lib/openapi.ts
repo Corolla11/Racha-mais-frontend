@@ -23,6 +23,7 @@ const resOk = (description = "Sucesso") => ({ "200": { description } });
 const resCreated = (description = "Criado") => ({ "201": { description } });
 const resNoContent = (description = "Sem conteúdo") => ({ "204": { description } });
 const resConflict = (description: string) => ({ "409": { description } });
+const RECORRENCIA_TAREFA_ENUM = ["nenhuma", "semanal", "mensal"] as const;
 
 const STATUS_ANDAMENTO_ENUM = [
   "AGENDADA",
@@ -281,6 +282,7 @@ export const openApiSpec = {
             dataFinal: { type: "string", format: "date-time" },
             tipoTarefa: { type: "string", enum: TIPO_TAREFA_ENUM },
             statusAndamento: { type: "string", enum: STATUS_ANDAMENTO_ENUM },
+            recorrencia: { type: "string", enum: RECORRENCIA_TAREFA_ENUM },
             partes: PARTES_SYNC_SCHEMA,
           },
           ["idGrupo", "nome", "dataInicio", "dataFinal", "tipoTarefa"],
@@ -310,6 +312,7 @@ export const openApiSpec = {
           dataFinal: { type: "string", format: "date-time" },
           tipoTarefa: { type: "string", enum: TIPO_TAREFA_ENUM },
           statusAndamento: { type: "string", enum: STATUS_ANDAMENTO_ENUM },
+          recorrencia: { type: "string", enum: RECORRENCIA_TAREFA_ENUM },
           partes: PARTES_SYNC_SCHEMA,
         }),
         responses: {
@@ -516,7 +519,7 @@ export const openApiSpec = {
     "/ia/grupos/rascunho": {
       post: {
         tags: ["IA"],
-        summary: "Gerar rascunho de grupo com Gemini",
+        summary: "Gerar rascunho de grupo e tarefas iniciais com Gemini",
         requestBody: jsonBody({ prompt: { type: "string" } }, ["prompt"]),
         responses: resOk(),
       },

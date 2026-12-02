@@ -2,12 +2,13 @@ import { AppError, ForbiddenError } from "../../errors/AppError.js";
 import { Prisma } from "../../generated/prisma/client.js";
 import {
   Funcao,
+  RecorrenciaTarefa,
   StatusAndamento,
   TipoNotificacao,
   type TipoTarefa,
 } from "../../generated/prisma/enums.js";
 import { exigirAcessoGrupo } from "../../lib/grupo-helpers.js";
-import { comTransacao, prisma } from "../../lib/prisma.js";
+import { comTransacao, erroPrismaComCodigo, prisma } from "../../lib/prisma.js";
 import { notificarCobrancasCriadas } from "../notificacoes/notificacao.service.js";
 
 export type ParteSyncDados = {
@@ -25,8 +26,33 @@ export type CriarTarefaDados = {
   dataFinal: Date;
   tipoTarefa: TipoTarefa;
   statusAndamento?: StatusAndamento;
+  recorrencia?: RecorrenciaTarefa;
   partes?: ParteSyncDados[];
 };
+
+export function avancarDataRecorrencia(
+  base: Date,
+  recorrencia: "semanal" | "mensal",
+): Date {
+  if (recorrencia === "semanal") {
+    return new Date(base.getTime() + 7 * 24 * 60 * 60 * 1000);
+  }
+  const ano = base.getUTCFullYear();
+  const mes = base.getUTCMonth() + 1;
+  const diaOriginal = base.getUTCDate();
+  const ultimoDiaMesAlvo = new Date(Date.UTC(ano, mes + 1, 0)).getUTCDate();
+  return new Date(
+    Date.UTC(
+      ano,
+      mes,
+      Math.min(diaOriginal, ultimoDiaMesAlvo),
+      base.getUTCHours(),
+      base.getUTCMinutes(),
+      base.getUTCSeconds(),
+      base.getUTCMilliseconds(),
+    ),
+  );
+}
 
 const membroPublico = {
   include: { user: { select: { id: true, name: true, image: true } } },
@@ -116,9 +142,15 @@ export const tarefaService = {
         );
       }
 
+      const recorrencia = dadosTarefa.recorrencia ?? RecorrenciaTarefa.nenhuma;
+      const proximaGeracaoEm =
+        recorrencia === RecorrenciaTarefa.nenhuma ? null : dadosTarefa.dataFinal;
+
       const tarefa = await tx.tarefa.create({
         data: {
           ...dadosTarefa,
+          recorrencia,
+          proximaGeracaoEm,
           idUser,
           ...(partes && partes.length > 0
             ? {
@@ -231,6 +263,31 @@ export const tarefaService = {
         );
       }
 
+      const recorrenciaAtual = tarefaAtual.recorrencia ?? RecorrenciaTarefa.nenhuma;
+      const recorrenciaFinal = dadosTarefa.recorrencia ?? recorrenciaAtual;
+      const statusFinal = dadosTarefa.statusAndamento ?? tarefaAtual.statusAndamento;
+      const dadosUpdate: typeof dadosTarefa & { proximaGeracaoEm?: Date | null } = {
+        ...dadosTarefa,
+      };
+      if (
+        dadosTarefa.recorrencia !== undefined ||
+        (recorrenciaAtual !== RecorrenciaTarefa.nenhuma &&
+          (dadosTarefa.dataFinal !== undefined ||
+            dadosTarefa.statusAndamento === StatusAndamento.CANCELADA))
+      ) {
+        if (
+          recorrenciaFinal === RecorrenciaTarefa.nenhuma ||
+          statusFinal === StatusAndamento.CANCELADA
+        ) {
+          dadosUpdate.proximaGeracaoEm = null;
+        } else if (
+          dadosTarefa.recorrencia !== undefined ||
+          tarefaAtual.proximaGeracaoEm !== null
+        ) {
+          dadosUpdate.proximaGeracaoEm = dataFinal;
+        }
+      }
+
       if (partes !== undefined) {
         const valorTotalFinal = new Prisma.Decimal(
           dadosTarefa.valorTotal ?? tarefaAtual.valorTotal,
@@ -324,7 +381,7 @@ export const tarefaService = {
 
         return tx.tarefa.update({
           where: { id: idTarefa },
-          data: dadosTarefa,
+          data: dadosUpdate,
           include: { partes: { select: selecaoPartesResumo } },
         });
       }
@@ -344,8 +401,163 @@ export const tarefaService = {
         }
       }
 
-      return tx.tarefa.update({ where: { id: idTarefa }, data: dadosTarefa });
+      return tx.tarefa.update({ where: { id: idTarefa }, data: dadosUpdate });
     });
+  },
+
+  async gerarTarefasRecorrentes(agora = new Date()): Promise<{ criadas: number }> {
+    const pendentes = await prisma.tarefa.findMany({
+      where: {
+        recorrencia: { in: [RecorrenciaTarefa.semanal, RecorrenciaTarefa.mensal] },
+        proximaGeracaoEm: { lte: agora },
+        statusAndamento: { not: StatusAndamento.CANCELADA },
+        grupo: { encerradoEm: null },
+        criador: { deletedAt: null },
+      },
+      orderBy: { proximaGeracaoEm: "asc" },
+      take: 100,
+      include: {
+        partes: { select: { idUser: true, valor: true, descricao: true } },
+        grupo: {
+          select: {
+            nome: true,
+            membros: {
+              select: {
+                idUser: true,
+                user: { select: { notificarDespesas: true, deletedAt: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    let criadas = 0;
+    for (const origem of pendentes) {
+      const criou = await comTransacao(async (tx) => {
+        const atual = await tx.tarefa.findUnique({
+          where: { id: origem.id },
+          select: {
+            proximaGeracaoEm: true,
+            recorrencia: true,
+            statusAndamento: true,
+          },
+        });
+        if (
+          !atual?.proximaGeracaoEm ||
+          atual.proximaGeracaoEm > agora ||
+          atual.recorrencia === RecorrenciaTarefa.nenhuma ||
+          atual.statusAndamento === StatusAndamento.CANCELADA
+        ) {
+          return false;
+        }
+
+        const duracaoMs = Math.max(
+          origem.dataFinal.getTime() - origem.dataInicio.getTime(),
+          3_600_000,
+        );
+        const novaDataFinal = avancarDataRecorrencia(
+          origem.dataFinal,
+          atual.recorrencia,
+        );
+        const novaDataInicio = new Date(novaDataFinal.getTime() - duracaoMs);
+        const chaveRecorrencia = `${origem.id}:${novaDataFinal.toISOString()}`;
+
+        const membrosAtivos = new Set(
+          origem.grupo.membros
+            .filter((m) => m.user.deletedAt === null)
+            .map((m) => m.idUser),
+        );
+        const partesClonadas = origem.partes.filter((p) =>
+          membrosAtivos.has(p.idUser),
+        );
+
+        let novaTarefa: {
+          id: string;
+          partes: { id: string; idUser: string; valor: Prisma.Decimal }[];
+        };
+        try {
+          novaTarefa = await tx.tarefa.create({
+            data: {
+              idGrupo: origem.idGrupo,
+              idUser: origem.idUser,
+              nome: origem.nome,
+              descricao: origem.descricao,
+              valorTotal: origem.valorTotal,
+              dataInicio: novaDataInicio,
+              dataFinal: novaDataFinal,
+              tipoTarefa: origem.tipoTarefa,
+              statusAndamento: StatusAndamento.AGENDADA,
+              recorrencia: atual.recorrencia,
+              proximaGeracaoEm: novaDataFinal,
+              chaveRecorrencia,
+              ...(partesClonadas.length > 0
+                ? {
+                    partes: {
+                      create: partesClonadas.map((p) => ({
+                        idUser: p.idUser,
+                        idGrupo: origem.idGrupo,
+                        descricao: p.descricao,
+                        valor: p.valor,
+                      })),
+                    },
+                  }
+                : {}),
+            },
+            include: { partes: { select: { id: true, idUser: true, valor: true } } },
+          });
+        } catch (erro) {
+          if (erroPrismaComCodigo(erro, "P2002")) {
+            await tx.tarefa.update({
+              where: { id: origem.id },
+              data: { proximaGeracaoEm: null },
+            });
+            return false;
+          }
+          throw erro;
+        }
+
+        await tx.tarefa.update({
+          where: { id: origem.id },
+          data: { proximaGeracaoEm: null },
+        });
+
+        const destinatarios = origem.grupo.membros.filter(
+          (m) =>
+            m.idUser !== origem.idUser &&
+            m.user.deletedAt === null &&
+            m.user.notificarDespesas,
+        );
+        if (destinatarios.length > 0) {
+          await tx.notificacao.createMany({
+            data: destinatarios.map(({ idUser: idDestinatario }) => ({
+              idUser: idDestinatario,
+              tipo: TipoNotificacao.TAREFA_CRIADA,
+              titulo: "Nova tarefa recorrente no grupo",
+              mensagem: `A tarefa recorrente "${origem.nome}" foi gerada no grupo "${origem.grupo.nome}".`,
+              idGrupo: origem.idGrupo,
+              idTarefa: novaTarefa.id,
+              chaveEvento: `tarefa-criada:${novaTarefa.id}:${idDestinatario}`,
+            })),
+            skipDuplicates: true,
+          });
+        }
+
+        if (novaTarefa.partes.length > 0) {
+          await notificarCobrancasCriadas(tx, {
+            idGrupo: origem.idGrupo,
+            idTarefa: novaTarefa.id,
+            nomeTarefa: origem.nome,
+            partes: novaTarefa.partes,
+          });
+        }
+
+        return true;
+      });
+      if (criou) criadas += 1;
+    }
+
+    return { criadas };
   },
 
   async excluir(idUser: string, idTarefa: string) {

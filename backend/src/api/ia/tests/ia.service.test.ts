@@ -12,6 +12,34 @@ test("validarRascunhoGrupo", () => {
     {
       nome: "Viagem da turma",
       descricao: "Organização das despesas da viagem.",
+      tarefas: [],
+    },
+  );
+
+  assert.deepEqual(
+    validarRascunhoGrupo({
+      nome: "Churrasco",
+      descricao: "Churrasco do fim de semana.",
+      tarefas: [
+        {
+          nome: "Comprar carne",
+          descricao: "Picanha e linguiça",
+          valorTotal: 280.555,
+          recorrencia: "nenhuma",
+        },
+      ],
+    }),
+    {
+      nome: "Churrasco",
+      descricao: "Churrasco do fim de semana.",
+      tarefas: [
+        {
+          nome: "Comprar carne",
+          descricao: "Picanha e linguiça",
+          valorTotal: 280.56,
+          recorrencia: "nenhuma",
+        },
+      ],
     },
   );
 
@@ -26,7 +54,18 @@ test("validarRascunhoGrupo", () => {
       validarRascunhoGrupo({
         nome: "Grupo",
         descricao: "Descrição",
-        campoExtra: "não permitido",
+        membros: ["ana@racha.test"],
+      }),
+    (error: unknown) =>
+      error instanceof AppError && error.statusCode === 502,
+  );
+
+  assert.throws(
+    () =>
+      validarRascunhoGrupo({
+        nome: "Grupo",
+        descricao: "Descrição",
+        tarefas: [{ nome: "Item", descricao: "", valorTotal: -10, recorrencia: "nenhuma" }],
       }),
     (error: unknown) =>
       error instanceof AppError && error.statusCode === 502,

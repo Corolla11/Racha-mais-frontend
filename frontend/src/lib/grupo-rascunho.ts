@@ -21,6 +21,7 @@ export interface ItemRascunho {
   participantesIds?: string[];
   dataLimite?: string;
   descricao?: string;
+  recorrencia?: "nenhuma" | "semanal" | "mensal";
 }
 
 export interface GrupoRascunho {

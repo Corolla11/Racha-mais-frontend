@@ -31,6 +31,7 @@ interface Item {
   participantesIds?: string[];
   dataLimite?: string;
   descricao?: string;
+  recorrencia?: "nenhuma" | "semanal" | "mensal";
 }
 
 // Os ids são usados também no modal de Meus Grupos e na confirmação
@@ -80,7 +81,7 @@ export default function CriarGrupo() {
   // Nome e categoria podem vir do modal "Criar novo grupo";
   // o rascunho completo volta da tela de confirmação ("Editar detalhes")
   const estadoInicial = useLocation().state as
-    | { nome?: unknown; categoria?: unknown; descricao?: unknown; rascunho?: GrupoRascunho }
+    | { nome?: unknown; categoria?: unknown; descricao?: unknown; itens?: Item[]; rascunho?: GrupoRascunho }
     | null;
   const rascunho = estadoInicial?.rascunho;
   const nomeInicial =
@@ -126,7 +127,9 @@ export default function CriarGrupo() {
   const [rateio, setRateio] = useState(rascunho?.rateio ?? "igual");
 
   // DESPESAS E TAREFAS
-  const [itens, setItens] = useState<Item[]>(rascunho?.itens ?? []);
+  const [itens, setItens] = useState<Item[]>(
+    rascunho?.itens ?? (Array.isArray(estadoInicial?.itens) ? estadoInicial.itens : []),
+  );
   const [modalAberto, setModalAberto] = useState(false);
 
   const totalCadastrado = useMemo(
@@ -180,7 +183,7 @@ export default function CriarGrupo() {
 
   function abrirModalItem() { setModalAberto(true); }
   function adicionarItem(task: DadosTarefa) {
-    setItens(old => [...old, { id: Date.now(), titulo: task.titulo, tipo: "tarefa", responsavel: membros.find(m => String(m.id) === task.responsavelId)?.nome ?? "", detalhe: task.descricao, descricao: task.descricao, dataLimite: task.dataLimite, participantesIds: task.participantes.filter(p => p.selecionado).map(p => p.id), valor: task.possuiDespesa ? task.valorTotal : 0, pago: false }]);
+    setItens(old => [...old, { id: Date.now(), titulo: task.titulo, tipo: "tarefa", responsavel: membros.find(m => String(m.id) === task.responsavelId)?.nome ?? "", detalhe: task.descricao, descricao: task.descricao, dataLimite: task.dataLimite, participantesIds: task.participantes.filter(p => p.selecionado).map(p => p.id), valor: task.possuiDespesa ? task.valorTotal : 0, pago: false, recorrencia: task.recorrencia ?? "nenhuma" }]);
     setModalAberto(false);
   }
 

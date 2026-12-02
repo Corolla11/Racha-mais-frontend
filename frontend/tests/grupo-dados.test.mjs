@@ -46,6 +46,7 @@ test("mapearTarefasDoGrupo preserva data/hora no fuso local e mapeia comprovante
 
   assert.equal(mapeadas[0].dataLimite, "2026-11-25");
   assert.equal(mapeadas[0].horario, "22:30");
+  assert.equal(mapeadas[0].recorrencia, "nenhuma");
   assert.equal(novasPartes["t1:u1"], "p1");
   assert.deepEqual(novosPagamentos["t1:u1"], {
     status: "confirmado",

@@ -784,7 +784,7 @@ export default function EditarTarefa({
             <div className="p-space-sm rounded-lg bg-surface-container-low flex items-start gap-space-sm text-on-surface-variant">
               <Icon name="info" size={18} className="text-tertiary shrink-0"/>
               <p className="font-body-sm text-body-sm leading-tight">
-                A recorrência é uma configuração visual nesta prévia. Concluir a atividade não confirma os pagamentos.
+                Tarefas recorrentes criam automaticamente a próxima ocorrência após o vencimento. Concluir a atividade não confirma os pagamentos.
               </p>
             </div>
           </section>
