@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import AppShell from "../components/app-shell";
 import Icon from "../components/icon";
+import { Button } from "../components/ui";
 import { ApiError, apiRequest } from "../lib/api";
 import { ENDPOINTS } from "../lib/endpoints";
 import MeusGruposVazio from "./meus-grupos-vazio";
@@ -172,7 +173,7 @@ export default function MeusGrupos() {
         <div className="flex flex-col justify-between gap-space-md md:flex-row md:items-end">
           <div className="space-y-space-xs">
             <div className="flex items-center gap-space-xs font-label-md text-label-md uppercase tracking-wider text-primary">
-              <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-primary-container" />
+              <span className="inline-block h-2 w-2 motion-safe:animate-pulse rounded-full bg-primary-container" />
               Painel Financeiro • {new Date().getFullYear()}
             </div>
             <h1 className="font-headline-lg text-headline-lg tracking-tight text-on-surface">
@@ -183,14 +184,10 @@ export default function MeusGrupos() {
               suas despesas conjuntas sem atrito.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={abrirModal}
-            className="inline-flex cursor-pointer items-center justify-center gap-space-xs self-start rounded-xl bg-primary-container px-space-lg py-3 font-label-md text-label-md text-on-primary shadow-md shadow-primary-container/20 transition-all duration-200 hover:bg-primary active:scale-[0.98] md:self-auto"
-          >
+          <Button onClick={abrirModal} className="self-start cursor-pointer md:self-auto">
             <Icon name="add_circle" size={20} />
             <span>Criar Novo Grupo</span>
-          </button>
+          </Button>
         </div>
 
         {carregando ? (
@@ -218,30 +215,32 @@ export default function MeusGrupos() {
           </div>
         ) : (
           <>
-            {/* Cartões de métricas */}
-            <div className="grid grid-cols-1 gap-space-md sm:grid-cols-2 lg:grid-cols-3">
-              <Metrica
-                rotulo="Grupos Ativos"
-                icone="diversity_3"
-                corIcone="text-primary"
-                selo="Ativos"
-                corSelo="bg-surface-container-high text-primary"
-                bolha="-bottom-6 -right-6 h-28 w-28 bg-surface-container-high/40"
-                className="sm:col-span-2 lg:col-span-3"
-                valor={
-                  <div className="flex items-baseline gap-2 font-numeric-stat text-numeric-stat tabular-nums tracking-tight text-on-surface">
-                    <span>{totalAbertos}</span>
-                    <span className="font-headline-sm text-headline-sm font-normal text-on-surface-variant">
-                      {totalAbertos === 1 ? "espaço ativo" : "espaços ativos"}
+            {/* Resumo compacto de grupos */}
+            <div className="flex flex-wrap items-center justify-between gap-space-md rounded-xl bg-surface-container-lowest px-space-lg py-space-md shadow-sm">
+              <div className="flex items-center gap-space-md">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary-fixed text-primary">
+                  <Icon name="diversity_3" size={22} />
+                </div>
+                <div className="flex flex-col">
+                  <div className="flex flex-wrap items-baseline gap-2">
+                    <span className="font-headline-md text-headline-md font-bold tabular-nums text-on-surface">
+                      {totalAbertos}
+                    </span>
+                    <span className="font-label-lg text-label-lg text-on-surface">
+                      {totalAbertos === 1 ? "grupo ativo" : "grupos ativos"}
                     </span>
                   </div>
-                }
-                legenda={
-                  totalFechados > 0
-                    ? `${totalFechados} ${totalFechados === 1 ? "grupo encerrado" : "grupos encerrados"} no histórico`
-                    : "Abra um grupo para ver membros e saldos"
-                }
-              />
+                  <span className="font-body-sm text-body-sm text-on-surface-variant">
+                    {totalFechados > 0
+                      ? `${totalFechados} ${totalFechados === 1 ? "grupo encerrado" : "grupos encerrados"} no histórico`
+                      : "Abra um grupo para acompanhar a meta e os rateios"}
+                  </span>
+                </div>
+              </div>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 font-label-sm text-label-sm font-semibold text-emerald-800">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                Ativos
+              </span>
             </div>
 
             {/* Busca e filtro abertos/fechados */}
@@ -453,20 +452,13 @@ export default function MeusGrupos() {
               </div>
 
               <div className="flex flex-col-reverse items-stretch justify-end gap-space-sm pt-space-xs sm:flex-row sm:items-center">
-                <button
-                  type="button"
-                  onClick={() => setModalAberto(false)}
-                  className="h-11 cursor-pointer rounded-lg bg-surface-container-low px-space-lg font-label-md text-label-md text-on-surface transition-colors hover:bg-surface-container-high"
-                >
+                <Button variant="secondary" onClick={() => setModalAberto(false)} className="cursor-pointer">
                   Cancelar
-                </button>
-                <button
-                  type="submit"
-                  className="flex h-11 cursor-pointer items-center justify-center gap-space-xs rounded-lg bg-primary-container px-space-lg font-label-md text-label-md text-on-primary shadow-[0_8px_20px_-4px_rgba(255,140,66,0.35)] transition-all hover:bg-primary-container/90 active:scale-[0.98]"
-                >
+                </Button>
+                <Button type="submit" className="cursor-pointer">
                   Criar grupo
                   <Icon name="arrow_forward" size={18} />
-                </button>
+                </Button>
               </div>
             </form>
           </div>
@@ -490,49 +482,6 @@ export default function MeusGrupos() {
 /* =====================================================
    COMPONENTES AUXILIARES
 ====================================================== */
-
-function Metrica({
-  rotulo,
-  icone,
-  corIcone,
-  selo,
-  corSelo,
-  bolha,
-  valor,
-  legenda,
-  className = "",
-}: {
-  rotulo: string;
-  icone: string;
-  corIcone: string;
-  selo: string;
-  corSelo: string;
-  bolha: string;
-  valor: ReactNode;
-  legenda: string;
-  className?: string;
-}) {
-  return (
-    <div
-      className={`relative flex min-h-[148px] flex-col justify-between overflow-hidden rounded-xl bg-surface-container-lowest p-space-lg shadow-sm transition-shadow duration-300 hover:shadow-md ${className}`}
-    >
-      <div className={`pointer-events-none absolute rounded-full ${bolha}`} />
-      <div className="z-10 flex items-center justify-between gap-space-sm">
-        <span className="flex items-center gap-space-xs font-label-md text-label-md text-on-surface-variant">
-          <Icon name={icone} size={18} className={corIcone} />
-          {rotulo}
-        </span>
-        <span className={`whitespace-nowrap rounded-full px-2.5 py-0.5 font-label-sm text-label-sm font-bold ${corSelo}`}>
-          {selo}
-        </span>
-      </div>
-      <div className="z-10 mt-space-md">
-        {valor}
-        <span className="font-body-sm text-body-sm text-outline">{legenda}</span>
-      </div>
-    </div>
-  );
-}
 
 function CartaoGrupo({
   grupo,

@@ -1,5 +1,5 @@
 import { initialGroupSettings, type GroupSettings } from "../lib/group-design";
-import { useImperativeHandle, useState, type Dispatch, type Ref, type SetStateAction } from "react";
+import { useEffect, useId, useImperativeHandle, useRef, useState, type Dispatch, type Ref, type SetStateAction } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ApiError, apiRequest } from "../lib/api";
 import { ENDPOINTS } from "../lib/endpoints";
@@ -55,6 +55,72 @@ export default function GroupFlows({
   const navigate = useNavigate();
   const [view, setView] = useState<"payments" | "members" | "edit" | "close" | "leave" | null>(null);
   const [tab, setTab] = useState("tasks");
+  const menuTriggerId = useId();
+  const menuPopoverId = useId();
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
+  const menuPopoverRef = useRef<HTMLDivElement>(null);
+  const menuListRef = useRef<HTMLDivElement>(null);
+  const enterMenuOnOpenRef = useRef(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  useEffect(() => {
+    const popover = menuPopoverRef.current;
+    const list = menuListRef.current;
+    if (!popover || !list) return;
+
+    const onToggle = (event: Event) => {
+      const open = (event as ToggleEvent).newState === "open";
+      setMenuOpen(open);
+      if (open) {
+        if (!CSS.supports("position-area", "block-end") && menuTriggerRef.current) {
+          const rect = menuTriggerRef.current.getBoundingClientRect();
+          const width = popover.offsetWidth || 208;
+          const left = Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8));
+          const top = rect.bottom + 6;
+          popover.style.left = `${left}px`;
+          popover.style.top = `${top}px`;
+        }
+        if (enterMenuOnOpenRef.current) {
+          enterMenuOnOpenRef.current = false;
+          const first = list.querySelector<HTMLButtonElement>("button:not(:disabled)");
+          first?.focus({ preventScroll: true });
+        }
+      }
+    };
+    popover.addEventListener("toggle", onToggle);
+
+    // Fallback para navegadores sem focusgroup nativo (Chrome < 150, Firefox, Safari)
+    const hasFocusGroup = "focusGroup" in HTMLElement.prototype;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+      const items = [...list.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
+      const current = items.indexOf(document.activeElement as HTMLButtonElement);
+      if (current < 0 || !items.length) return;
+      const next =
+        event.key === "Home"
+          ? 0
+          : event.key === "End"
+            ? items.length - 1
+            : (current + (event.key === "ArrowUp" ? -1 : 1) + items.length) % items.length;
+      event.preventDefault();
+      items[next].focus({ preventScroll: true });
+    };
+    if (!hasFocusGroup) {
+      list.setAttribute("role", "menu");
+      list.querySelectorAll("button:not([role])").forEach((item) => item.setAttribute("role", "menuitem"));
+      list.addEventListener("keydown", onKeyDown, true);
+    }
+
+    return () => {
+      popover.removeEventListener("toggle", onToggle);
+      if (!hasFocusGroup) list.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [closed, memberMode]);
+
+  function openMenuAction(nextView: "edit" | "close" | "leave") {
+    menuPopoverRef.current?.hidePopover?.();
+    setView(nextView);
+  }
   const [members, setMembers] = useState<Member[]>(() =>
     initialMembers?.length
       ? initialMembers
@@ -347,23 +413,77 @@ export default function GroupFlows({
                 <Icon name="group" size={18} className="text-primary" />
                 Membros
               </button>
-              {!memberMode && !closed && (
-                <>
-                  <button type="button" className={toolbarButton} onClick={() => setView("edit")}>
-                    <Icon name="edit" size={18} className="text-primary" />
-                    Editar grupo
-                  </button>
-                  <button type="button" className={toolbarButton} onClick={() => setView("close")}>
-                    <Icon name="lock" size={18} className="text-primary" />
-                    Encerrar grupo
-                  </button>
-                </>
-              )}
               {!closed && (
-                <button type="button" className={`${toolbarButton} text-error`} onClick={() => setView("leave")}>
-                  <Icon name="logout" size={18} />
-                  Sair do grupo
-                </button>
+                <>
+                  <button
+                    ref={menuTriggerRef}
+                    id={menuTriggerId}
+                    type="button"
+                    aria-haspopup="menu"
+                    aria-expanded={menuOpen}
+                    {...({ commandfor: menuPopoverId, command: "toggle-popover" } as Record<string, unknown>)}
+                    onClick={() => {
+                      if (!("commandForElement" in HTMLButtonElement.prototype)) {
+                        menuPopoverRef.current?.togglePopover?.();
+                      }
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        enterMenuOnOpenRef.current = true;
+                      } else if (event.key === "ArrowDown") {
+                        event.preventDefault();
+                        enterMenuOnOpenRef.current = true;
+                        if (menuOpen) {
+                          menuListRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus({ preventScroll: true });
+                        } else {
+                          menuTriggerRef.current?.click();
+                        }
+                      }
+                    }}
+                    className={`${toolbarButton} ${menuOpen ? "bg-surface-container-high text-on-surface" : ""}`}
+                  >
+                    <Icon name="more_horiz" size={18} className="text-primary" />
+                    Opções
+                  </button>
+                  <div ref={menuPopoverRef} id={menuPopoverId} popover="auto">
+                    <div
+                      ref={menuListRef}
+                      {...({ focusgroup: "menu nomemory" } as Record<string, unknown>)}
+                      aria-labelledby={menuTriggerId}
+                      className="flex min-w-52 flex-col gap-0.5 rounded-xl bg-surface-container-lowest p-1.5 shadow-lg ring-1 ring-outline-variant/40"
+                    >
+                      {!memberMode && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => openMenuAction("edit")}
+                            className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-left font-label-md text-label-md text-on-surface transition-colors hover:bg-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-container"
+                          >
+                            <Icon name="edit" size={18} className="text-primary" />
+                            Editar grupo
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openMenuAction("close")}
+                            className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-left font-label-md text-label-md text-on-surface transition-colors hover:bg-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-container"
+                          >
+                            <Icon name="lock" size={18} className="text-primary" />
+                            Encerrar grupo
+                          </button>
+                          <hr className="my-1 border-outline-variant/40" />
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => openMenuAction("leave")}
+                        className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-left font-label-md text-label-md text-error transition-colors hover:bg-error-container/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error"
+                      >
+                        <Icon name="logout" size={18} />
+                        Sair do grupo
+                      </button>
+                    </div>
+                  </div>
+                </>
               )}
             </div>
           </div>

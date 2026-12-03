@@ -116,25 +116,27 @@ export default function AppShell({ title, children, bare = false }: { title: str
               })}
             </nav>
           </div>
-          <form className="flex-1 max-w-md hidden sm:block" role="search" onSubmit={buscar}>
-            <label className="relative flex items-center w-full">
-              <span className="sr-only">Buscar</span>
-              <Icon name="search" size={20} className="absolute left-space-md text-outline pointer-events-none"/>
-              <input
-                value={busca}
-                onChange={event => setBusca(event.target.value)}
-                className="w-full pl-11 pr-space-md py-space-xs h-11 rounded-lg bg-surface-container-lowest text-on-surface placeholder:text-outline font-body-sm text-body-sm shadow-[0_1px_2px_rgba(0,0,0,0.03)] focus:outline-none focus:ring-2 focus:ring-primary-container transition-all"
-                placeholder="Buscar despesas, grupos ou pessoas"
-                type="search"
-              />
-            </label>
-          </form>
+          {pathname !== "/meus-grupos" && (
+            <form className="flex-1 max-w-md hidden sm:block" role="search" onSubmit={buscar}>
+              <label className="relative flex items-center w-full">
+                <span className="sr-only">Buscar</span>
+                <Icon name="search" size={20} className="absolute left-space-md text-outline pointer-events-none"/>
+                <input
+                  value={busca}
+                  onChange={event => setBusca(event.target.value)}
+                  className="w-full pl-11 pr-space-md py-space-xs h-11 rounded-lg bg-surface-container-lowest text-on-surface placeholder:text-outline font-body-sm text-body-sm shadow-[0_1px_2px_rgba(0,0,0,0.03)] focus:outline-none focus:ring-2 focus:ring-primary-container transition-all"
+                  placeholder="Buscar despesas, grupos ou pessoas"
+                  type="search"
+                />
+              </label>
+            </form>
+          )}
           <div className="flex items-center gap-space-xs sm:gap-space-md shrink-0">
             <Link to="/notificacoes" aria-label={naoLidas > 0 ? `Notificações (${naoLidas} não lidas)` : "Notificações"} className={`relative min-w-11 min-h-11 rounded-full flex items-center justify-center transition-colors ${pathname.endsWith("/notificacoes") ? "bg-surface-container-high text-on-surface" : "text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"}`}>
               <Icon name="notifications" size={22}/>
               {naoLidas > 0 && <span className="absolute top-2.5 right-2.5 w-2 h-2 rounded-full bg-secondary-container ring-2 ring-surface"/>}
             </Link>
-            <Link to="/criar-grupo" className="hidden sm:inline-flex items-center gap-space-xs px-space-md min-h-11 rounded-lg bg-primary-container hover:bg-primary text-on-primary font-label-md text-label-md shadow-[0_4px_14px_rgba(194,65,12,0.3)] active:scale-[0.98] transition-all">
+            <Link to="/criar-grupo" className="hidden sm:inline-flex items-center gap-space-xs px-space-md min-h-11 rounded-lg bg-primary-container hover:bg-primary text-on-primary font-label-md text-label-md shadow-[0_4px_14px_rgba(194,65,12,0.3)] motion-safe:active:scale-[0.98] transition-all">
               <Icon name="add" size={20}/><span>Novo Grupo</span>
             </Link>
             <button type="button" className="flex items-center gap-space-sm min-h-11 px-1.5 group cursor-pointer" aria-label="Menu do perfil" aria-expanded={profile} onClick={() => setProfile(!profile)}>

@@ -623,7 +623,7 @@ export default function Grupo({ memberMode: initialMemberMode = false }: { membe
                 </div>
                 <p className="font-headline-sm text-headline-sm text-on-surface font-semibold">
                   {suaParte > 0 ? (
-                    <>Você deve <span className="text-secondary font-bold">{money(suaParte)}</span> {credores.length === 1 ? `para ${credores[0]}` : "no grupo"}</>
+                    <>Você deve <span className="text-secondary font-bold tabular-nums whitespace-nowrap">{money(suaParte)}</span> {credores.length === 1 ? `para ${credores[0]}` : "no grupo"}</>
                   ) : (
                     "Você não possui pendências neste grupo"
                   )}
@@ -639,7 +639,7 @@ export default function Grupo({ memberMode: initialMemberMode = false }: { membe
               <button
                 type="button"
                 onClick={() => flowControl.current?.openPayments()}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 bg-primary-container hover:bg-primary text-on-primary px-6 py-3.5 rounded-lg font-label-lg text-label-lg shadow-md hover:shadow-lg transition-all active:scale-[0.98]"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 bg-primary-container hover:bg-primary text-on-primary px-6 py-3.5 rounded-lg font-label-lg text-label-lg shadow-md hover:shadow-lg transition-all motion-safe:active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-container"
               >
                 <Icon name="qr_code_2" size={20}/>
                 <span>Pagar Agora via Pix</span>

@@ -22,7 +22,7 @@ const buttonSizes: Record<NonNullable<ButtonProps["size"]>, string> = {
 };
 
 export function Button({ variant = "primary", size = "md", fullWidth = false, className = "", type = "button", ...props }: ButtonProps) {
-  return <button {...props} type={type} className={`inline-flex items-center justify-center gap-space-xs rounded-lg transition-all active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed disabled:active:scale-100 ${buttonVariants[variant]} ${buttonSizes[size]} ${fullWidth ? "w-full" : ""} ${className}`}/>;
+  return <button {...props} type={type} className={`inline-flex items-center justify-center gap-space-xs rounded-lg transition-all motion-safe:active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed disabled:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-container ${buttonVariants[variant]} ${buttonSizes[size]} ${fullWidth ? "w-full" : ""} ${className}`}/>;
 }
 
 const controlClass = "w-full px-space-md rounded-lg bg-surface-container-low text-on-surface placeholder:text-outline font-body-md text-body-md focus:bg-surface-container-lowest focus:outline-none focus:ring-2 focus:ring-primary-container transition-all disabled:bg-surface-container disabled:text-on-surface-variant disabled:cursor-not-allowed";
