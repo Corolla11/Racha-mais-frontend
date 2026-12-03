@@ -22,6 +22,10 @@
       "dest": "/frontend/assets/$1"
     },
     {
+      "src": "^/images/(.*)$",
+      "dest": "/frontend/images/$1"
+    },
+    {
       "src": "^/(favicon\\.(?:webm|png|svg)|logo\\.(?:webm|png))$",
       "dest": "/frontend/$1"
     },

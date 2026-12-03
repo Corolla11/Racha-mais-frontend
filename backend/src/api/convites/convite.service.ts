@@ -3,7 +3,7 @@ import { AppError } from "../../errors/AppError.js";
 import { Funcao, TipoNotificacao } from "../../generated/prisma/enums.js";
 import { sendGroupInviteEmail } from "../../lib/email.js";
 import { exigirAcessoGrupo } from "../../lib/grupo-helpers.js";
-import { comTransacao, erroPrismaComCodigo, prisma } from "../../lib/prisma.js";
+import { comTransacao, prisma } from "../../lib/prisma.js";
 import { exigirVagaMembroNoGrupo } from "../assinaturas/assinatura.service.js";
 
 const SETE_DIAS_MS = 7 * 24 * 60 * 60 * 1000;
@@ -222,7 +222,7 @@ export const conviteService = {
         throw new AppError(409, "Este convite já foi aceito");
       }
 
-      try {
+      if (!jaMembro) {
         await tx.membro.create({
           data: { idUser, idGrupo: convite.idGrupo, funcao: Funcao.membro },
         });
@@ -239,8 +239,6 @@ export const conviteService = {
           ],
           skipDuplicates: true,
         });
-      } catch (erro) {
-        if (!erroPrismaComCodigo(erro, "P2002")) throw erro;
       }
     });
 

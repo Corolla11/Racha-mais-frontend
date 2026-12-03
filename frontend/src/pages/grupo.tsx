@@ -234,8 +234,20 @@ export default function Grupo({ memberMode: initialMemberMode = false }: { membe
   async function salvarEdicao(atualizada: DadosTarefa) {
     if (memberMode || closed) return;
     const previous = tarefas.find(t => t.id === atualizada.id);
+    const participantesAnteriores = previous
+      ? previous.participantes.filter(p => p.selecionado).map(p => p.id)
+      : [];
+    const participantesNovos = atualizada.participantes
+      .filter(p => p.selecionado)
+      .map(p => p.id);
+    const rateioMudou =
+      !previous ||
+      previous.possuiDespesa !== atualizada.possuiDespesa ||
+      previous.valorTotal !== atualizada.valorTotal ||
+      participantesAnteriores.length !== participantesNovos.length ||
+      participantesAnteriores.some((id, i) => id !== participantesNovos[i]);
     const hasPayments = Object.entries(payments).some(([key, value]) => key.startsWith(`${atualizada.id}:`) && value.status !== "pendente");
-    if (previous && hasPayments && (previous.valorTotal !== atualizada.valorTotal || previous.pagadorId !== atualizada.pagadorId || previous.possuiDespesa !== atualizada.possuiDespesa || JSON.stringify(previous.participantes.filter(p => p.selecionado).map(p => p.id)) !== JSON.stringify(atualizada.participantes.filter(p => p.selecionado).map(p => p.id)))) { setFeedback("Existem pagamentos registrados. Preserve o valor e os participantes desta tarefa."); return; }
+    if (previous && hasPayments && (rateioMudou || previous.pagadorId !== atualizada.pagadorId)) { setFeedback("Existem pagamentos registrados. Preserve o valor e os participantes desta tarefa."); return; }
     let idFinal = creating ? crypto.randomUUID() : atualizada.id;
 
     if (idGrupo) {
@@ -303,37 +315,43 @@ export default function Grupo({ memberMode: initialMemberMode = false }: { membe
               descricao: atualizada.descricao,
               valorTotal: valorNovo,
               dataFinal: dataFinal.toISOString(),
-              statusAndamento: atualizada.concluida ? "FINALIZADA" : "EM_ANDAMENTO",
+              statusAndamento: atualizada.concluida
+                ? "FINALIZADA"
+                : atualizada.emAndamento
+                  ? "EM_ANDAMENTO"
+                  : "AGENDADA",
               recorrencia: atualizada.recorrencia ?? "nenhuma",
-              partes: partesPayload,
+              ...(rateioMudou ? { partes: partesPayload } : {}),
             },
           });
 
-          const mapaAtualizado: Record<string, string> = {};
-          const valoresAtualizados: Record<string, number> = {};
-          for (const p of tarefaAtualizada.partes ?? []) {
-            if (p.idUser) {
-              const key = `${atualizada.id}:${p.idUser}`;
-              mapaAtualizado[key] = p.id;
-              const v = Number(p.valor);
-              if (Number.isFinite(v)) valoresAtualizados[key] = v;
+          if (rateioMudou) {
+            const mapaAtualizado: Record<string, string> = {};
+            const valoresAtualizados: Record<string, number> = {};
+            for (const p of tarefaAtualizada.partes ?? []) {
+              if (p.idUser) {
+                const key = `${atualizada.id}:${p.idUser}`;
+                mapaAtualizado[key] = p.id;
+                const v = Number(p.valor);
+                if (Number.isFinite(v)) valoresAtualizados[key] = v;
+              }
             }
-          }
 
-          setParteIds((old) => {
-            const next: Record<string, string> = {};
-            for (const [k, v] of Object.entries(old)) {
-              if (!k.startsWith(`${atualizada.id}:`)) next[k] = v;
-            }
-            return { ...next, ...mapaAtualizado };
-          });
-          setParteValores((old) => {
-            const next: Record<string, number> = {};
-            for (const [k, v] of Object.entries(old)) {
-              if (!k.startsWith(`${atualizada.id}:`)) next[k] = v;
-            }
-            return { ...next, ...valoresAtualizados };
-          });
+            setParteIds((old) => {
+              const next: Record<string, string> = {};
+              for (const [k, v] of Object.entries(old)) {
+                if (!k.startsWith(`${atualizada.id}:`)) next[k] = v;
+              }
+              return { ...next, ...mapaAtualizado };
+            });
+            setParteValores((old) => {
+              const next: Record<string, number> = {};
+              for (const [k, v] of Object.entries(old)) {
+                if (!k.startsWith(`${atualizada.id}:`)) next[k] = v;
+              }
+              return { ...next, ...valoresAtualizados };
+            });
+          }
         }
       } catch (err) {
         setFeedback(err instanceof ApiError ? err.message : "Não foi possível salvar a tarefa.");

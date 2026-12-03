@@ -113,7 +113,17 @@ export default function Assinatura({ manage = false }: { manage?: boolean }) {
       })
       .catch(() => {});
 
-    void consultarAssinatura(true);
+    apiRequest<AssinaturaUsuarioApi>(ENDPOINTS.assinaturas.me)
+      .then((dados) => {
+        if (!ativo) return;
+        statusAnteriorRef.current = dados.assinatura?.status ?? null;
+        setDadosAssinatura(dados);
+        setErro("");
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (ativo) setCarregandoAssinatura(false);
+      });
 
     return () => {
       ativo = false;
@@ -127,7 +137,7 @@ export default function Assinatura({ manage = false }: { manage?: boolean }) {
 
     const intervalo = window.setInterval(() => {
       void consultarAssinatura(true);
-    }, 5000);
+    }, 20_000);
 
     const aoFocar = () => {
       if (document.visibilityState === "visible") {

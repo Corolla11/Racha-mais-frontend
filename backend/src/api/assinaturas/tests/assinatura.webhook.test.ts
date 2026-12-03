@@ -121,7 +121,10 @@ describe("assinaturaService.processarWebhook", () => {
   it("falha com 409 para permitir retry quando checkout pendente ainda não foi salvo", async () => {
     mockTransaction({
       eventoAbacatePay: { createMany: async () => ({ count: 1 }) },
-      assinaturaPro: { updateMany: async () => ({ count: 0 }) },
+      assinaturaPro: {
+        updateMany: async () => ({ count: 0 }),
+        findFirst: async () => null,
+      },
     });
 
     await assert.rejects(
@@ -133,6 +136,22 @@ describe("assinaturaService.processarWebhook", () => {
         }),
       (erro: unknown) => erro instanceof AppError && erro.statusCode === 409,
     );
+  });
+
+  it("aceita subscription.completed de forma idempotente quando assinatura já foi ativada via polling", async () => {
+    mockTransaction({
+      eventoAbacatePay: { createMany: async () => ({ count: 1 }) },
+      assinaturaPro: {
+        updateMany: async () => ({ count: 0 }),
+        findFirst: async () => ({ id: "ass_1" }),
+      },
+    });
+
+    await assinaturaService.processarWebhook({
+      id: "evt_ja_ativa",
+      event: "subscription.completed",
+      data: { subscription: { id: "sub_1", checkoutId: "chk_1" } },
+    });
   });
 
   it("ativa assinatura pelo externalId quando providerCheckoutId ainda não estava gravado", async () => {

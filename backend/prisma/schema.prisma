@@ -189,6 +189,7 @@ model Parte {
   membro Membro? @relation(fields: [idUser, idGrupo], references: [idUser, idGrupo], onDelete: Cascade)
   tarefa Tarefa  @relation(fields: [idTarefa], references: [id], onDelete: Cascade)
 
+  @@unique([idTarefa, idUser])
   @@index([idUser])
   @@index([idTarefa])
   @@index([idUser, idGrupo])

@@ -8,7 +8,7 @@ import {
   type TipoTarefa,
 } from "../../generated/prisma/enums.js";
 import { exigirAcessoGrupo } from "../../lib/grupo-helpers.js";
-import { comTransacao, erroPrismaComCodigo, prisma } from "../../lib/prisma.js";
+import { comTransacao, prisma } from "../../lib/prisma.js";
 import { notificarCobrancasCriadas } from "../notificacoes/notificacao.service.js";
 
 export type ParteSyncDados = {
@@ -472,50 +472,47 @@ export const tarefaService = {
           membrosAtivos.has(p.idUser),
         );
 
-        let novaTarefa: {
-          id: string;
-          partes: { id: string; idUser: string; valor: Prisma.Decimal }[];
-        };
-        try {
-          novaTarefa = await tx.tarefa.create({
-            data: {
-              idGrupo: origem.idGrupo,
-              idUser: origem.idUser,
-              nome: origem.nome,
-              descricao: origem.descricao,
-              valorTotal: origem.valorTotal,
-              dataInicio: novaDataInicio,
-              dataFinal: novaDataFinal,
-              tipoTarefa: origem.tipoTarefa,
-              statusAndamento: StatusAndamento.AGENDADA,
-              recorrencia: atual.recorrencia,
-              proximaGeracaoEm: novaDataFinal,
-              chaveRecorrencia,
-              ...(partesClonadas.length > 0
-                ? {
-                    partes: {
-                      create: partesClonadas.map((p) => ({
-                        idUser: p.idUser,
-                        idGrupo: origem.idGrupo,
-                        descricao: p.descricao,
-                        valor: p.valor,
-                      })),
-                    },
-                  }
-                : {}),
-            },
-            include: { partes: { select: { id: true, idUser: true, valor: true } } },
+        const jaGerada = await tx.tarefa.findUnique({
+          where: { chaveRecorrencia },
+          select: { id: true },
+        });
+        if (jaGerada) {
+          await tx.tarefa.update({
+            where: { id: origem.id },
+            data: { proximaGeracaoEm: null },
           });
-        } catch (erro) {
-          if (erroPrismaComCodigo(erro, "P2002")) {
-            await tx.tarefa.update({
-              where: { id: origem.id },
-              data: { proximaGeracaoEm: null },
-            });
-            return false;
-          }
-          throw erro;
+          return false;
         }
+
+        const novaTarefa = await tx.tarefa.create({
+          data: {
+            idGrupo: origem.idGrupo,
+            idUser: origem.idUser,
+            nome: origem.nome,
+            descricao: origem.descricao,
+            valorTotal: origem.valorTotal,
+            dataInicio: novaDataInicio,
+            dataFinal: novaDataFinal,
+            tipoTarefa: origem.tipoTarefa,
+            statusAndamento: StatusAndamento.AGENDADA,
+            recorrencia: atual.recorrencia,
+            proximaGeracaoEm: novaDataFinal,
+            chaveRecorrencia,
+            ...(partesClonadas.length > 0
+              ? {
+                  partes: {
+                    create: partesClonadas.map((p) => ({
+                      idUser: p.idUser,
+                      idGrupo: origem.idGrupo,
+                      descricao: p.descricao,
+                      valor: p.valor,
+                    })),
+                  },
+                }
+              : {}),
+          },
+          include: { partes: { select: { id: true, idUser: true, valor: true } } },
+        });
 
         await tx.tarefa.update({
           where: { id: origem.id },

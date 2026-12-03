@@ -65,8 +65,11 @@ test.describe("Fluxos de grupos e tarefas", () => {
 
     await expect(page).toHaveURL(/\/meus-grupos$/);
     await expect(page.getByText("Viagem Litoral")).toBeVisible();
-    await expect(page.getByText("Aniversário 2025")).toBeVisible();
     await expect(page.getByText("Ativo", { exact: true })).toBeVisible();
+    await expect(page.getByText("Aniversário 2025")).toBeHidden();
+
+    await page.getByRole("button", { name: /Encerrados/i }).click();
+    await expect(page.getByText("Aniversário 2025")).toBeVisible();
     await expect(page.getByText("Encerrado", { exact: true })).toBeVisible();
   });
 

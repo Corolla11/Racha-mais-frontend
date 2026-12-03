@@ -456,11 +456,14 @@ describe("tarefaService", () => {
     mockProp(prisma, "$transaction", async (cb: (tx: unknown) => Promise<unknown>) =>
       cb({
         tarefa: {
-          findUnique: async () => ({
-            proximaGeracaoEm: dataFinal,
-            recorrencia: RecorrenciaTarefa.mensal,
-            statusAndamento: StatusAndamento.FINALIZADA,
-          }),
+          findUnique: async ({ where }: { where: { id?: string; chaveRecorrencia?: string } }) =>
+            where.chaveRecorrencia
+              ? null
+              : {
+                  proximaGeracaoEm: dataFinal,
+                  recorrencia: RecorrenciaTarefa.mensal,
+                  statusAndamento: StatusAndamento.FINALIZADA,
+                },
           create: async (args: unknown) => {
             criadaArgs = args;
             return {
@@ -489,5 +492,61 @@ describe("tarefaService", () => {
     const dataCriada = (criadaArgs as { data: Record<string, unknown> }).data;
     assert.equal(dataCriada.chaveRecorrencia, "t-origem:2026-04-09T10:00:00.000Z");
     assert.equal((dataCriada.partes as { create: unknown[] }).create.length, 2);
+  });
+
+  it("gerarTarefasRecorrentes limpa proximaGeracaoEm sem tentar create quando chaveRecorrencia já existe", async () => {
+    const agora = new Date("2026-03-10T10:00:00.000Z");
+    const dataInicio = new Date("2026-03-02T10:00:00.000Z");
+    const dataFinal = new Date("2026-03-09T10:00:00.000Z");
+
+    let createChamado = false;
+    let origemAtualizada = false;
+
+    mockProp(prisma.tarefa, "findMany", async () => [
+      {
+        id: "t-origem",
+        idGrupo: "g1",
+        idUser: "u1",
+        nome: "Aluguel",
+        descricao: "Mensal",
+        valorTotal: new Prisma.Decimal("1000.00"),
+        dataInicio,
+        dataFinal,
+        tipoTarefa: TipoTarefa.contribuinte,
+        recorrencia: RecorrenciaTarefa.mensal,
+        partes: [],
+        grupo: { nome: "Casa", membros: [] },
+      },
+    ]);
+
+    mockProp(prisma, "$transaction", async (cb: (tx: unknown) => Promise<unknown>) =>
+      cb({
+        tarefa: {
+          findUnique: async ({ where }: { where: { id?: string; chaveRecorrencia?: string } }) =>
+            where.chaveRecorrencia
+              ? { id: "t-ja-existe" }
+              : {
+                  proximaGeracaoEm: dataFinal,
+                  recorrencia: RecorrenciaTarefa.mensal,
+                  statusAndamento: StatusAndamento.FINALIZADA,
+                },
+          create: async () => {
+            createChamado = true;
+            throw new Error("não deveria chamar create");
+          },
+          update: async ({ where, data }: { where: { id: string }; data: { proximaGeracaoEm: null } }) => {
+            if (where.id === "t-origem" && data.proximaGeracaoEm === null) {
+              origemAtualizada = true;
+            }
+            return {};
+          },
+        },
+      }),
+    );
+
+    const res = await tarefaService.gerarTarefasRecorrentes(agora);
+    assert.deepEqual(res, { criadas: 0 });
+    assert.equal(createChamado, false);
+    assert.equal(origemAtualizada, true);
   });
 });

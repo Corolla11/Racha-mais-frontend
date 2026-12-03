@@ -87,6 +87,7 @@ describe("parteService", () => {
         },
         grupo: { findUnique: async () => ({ encerradoEm: null }) },
         parte: {
+          findUnique: async () => null,
           aggregate: async () => ({ _sum: { valor: new Prisma.Decimal("80.00") } }),
         },
       }),
@@ -120,6 +121,7 @@ describe("parteService", () => {
         },
         grupo: { findUnique: async () => ({ encerradoEm: null }) },
         parte: {
+          findUnique: async () => null,
           aggregate: async () => ({ _sum: { valor: new Prisma.Decimal("80.00") } }),
         },
       }),
@@ -129,6 +131,44 @@ describe("parteService", () => {
       () => parteService.criar("criador", "t1", { idUser: "u2", valor: "15.00" }),
       409,
     );
+  });
+
+  it("rejeita com 409 criação de segunda parte para o mesmo usuário na mesma tarefa", async () => {
+    let createChamado = false;
+    mockProp(prisma, "$transaction", async (cb: (tx: unknown) => Promise<unknown>) =>
+      cb({
+        tarefa: {
+          findUnique: async () => ({
+            id: "t1",
+            idGrupo: "g1",
+            idUser: "criador",
+            nome: "Mercado",
+            valorTotal: new Prisma.Decimal("100.00"),
+          }),
+        },
+        membro: {
+          findUnique: async ({ where }: { where: { idUser_idGrupo: { idUser: string } } }) => ({
+            idUser: where.idUser_idGrupo.idUser,
+            idGrupo: "g1",
+            funcao: where.idUser_idGrupo.idUser === "criador" ? Funcao.dono : Funcao.membro,
+          }),
+        },
+        grupo: { findUnique: async () => ({ encerradoEm: null }) },
+        parte: {
+          findUnique: async () => ({ id: "p-existente" }),
+          create: async () => {
+            createChamado = true;
+            throw new Error("não deveria chamar create");
+          },
+        },
+      }),
+    );
+
+    await esperarAppError(
+      () => parteService.criar("criador", "t1", { idUser: "u2", valor: "20.00" }),
+      409,
+    );
+    assert.equal(createChamado, false);
   });
 
   it("permite membro comum informar EM_ANDAMENTO na própria parte e bloqueia FINALIZADA, CANCELADA e outros campos", async () => {

@@ -608,6 +608,20 @@ export const assinaturaService = {
           });
         }
         if (resultado.count === 0) {
+          const jaAtiva = await tx.assinaturaPro.findFirst({
+            where: {
+              status: StatusAssinaturaPro.ATIVA,
+              OR: [
+                { providerSubscriptionId: assinatura.id },
+                ...(assinatura.checkoutId
+                  ? [{ providerCheckoutId: assinatura.checkoutId }]
+                  : []),
+                ...(assinatura.externalId ? [{ id: assinatura.externalId }] : []),
+              ],
+            },
+            select: { id: true },
+          });
+          if (jaAtiva) return;
           throw new AppError(
             409,
             "Assinatura pendente ainda não encontrada para este checkout",

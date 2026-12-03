@@ -132,6 +132,17 @@ export const parteService = {
         );
       }
 
+      const parteExistente = await tx.parte.findUnique({
+        where: { idTarefa_idUser: { idTarefa, idUser } },
+        select: { id: true },
+      });
+      if (parteExistente) {
+        throw new AppError(
+          409,
+          "Este usuário já possui uma parte cadastrada nesta tarefa",
+        );
+      }
+
       const { _sum } = await tx.parte.aggregate({
         where: { idTarefa },
         _sum: { valor: true },

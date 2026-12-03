@@ -121,6 +121,37 @@ describe("conviteService", () => {
     assert.deepEqual(res, { idGrupo: "g1", nomeGrupo: "Viagem" });
   });
 
+  it("aceitar não chama membro.create quando usuário já participa do grupo", async () => {
+    mockProp(prisma.conviteGrupo, "findUnique", async () => ({
+      id: "c1",
+      idGrupo: "g1",
+      email: "ana@racha.test",
+      expiresAt: new Date(Date.now() + 60_000),
+      aceitoEm: null,
+      grupo: { nome: "Viagem" },
+    }));
+
+    let membroCreateChamado = false;
+    mockProp(prisma, "$transaction", async (cb: (tx: unknown) => Promise<unknown>) =>
+      cb({
+        grupo: { findUnique: async () => ({ encerradoEm: null }) },
+        conviteGrupo: { updateMany: async () => ({ count: 1 }) },
+        membro: {
+          findUnique: async () => ({ idUser: "u1" }),
+          create: async () => {
+            membroCreateChamado = true;
+            throw new Error("não deveria chamar create");
+          },
+        },
+        notificacao: { createMany: async () => ({ count: 0 }) },
+      }),
+    );
+
+    const res = await conviteService.aceitar("u1", "ana@racha.test", "tok-1");
+    assert.equal(membroCreateChamado, false);
+    assert.deepEqual(res, { idGrupo: "g1", nomeGrupo: "Viagem" });
+  });
+
   it("aceitar rejeita com 409 sem consumir o convite quando o grupo atinge o limite de membros", async () => {
     mockProp(prisma.conviteGrupo, "findUnique", async () => ({
       id: "c1",
