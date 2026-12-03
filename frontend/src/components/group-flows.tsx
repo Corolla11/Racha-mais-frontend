@@ -256,7 +256,7 @@ export default function GroupFlows({
   const expenses = tasks.filter((task) => task.possuiDespesa).sort((a, b) => b.valorTotal - a.valorTotal);
   const timeline = [...events, ...taskEvents].sort((a, b) => b.date.localeCompare(a.date));
   const toolbarButton =
-    "inline-flex items-center gap-1.5 rounded-lg bg-surface-container-lowest px-space-md py-2 font-label-md text-label-md text-on-surface shadow-sm transition-colors hover:bg-surface-container-low";
+    "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-surface-container-lowest px-3 py-2 font-label-md text-label-md text-on-surface shadow-sm transition-colors hover:bg-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-container";
 
   return (
     <section className="flex flex-col gap-space-lg font-body-md text-body-md text-on-surface">
@@ -320,8 +320,8 @@ export default function GroupFlows({
             </div>
           )}
 
-          <div className="flex flex-col justify-between gap-space-md lg:flex-row lg:items-center">
-            <div className="flex w-fit items-center gap-1 rounded-xl bg-surface-container-low p-1" role="group" aria-label="Seções do grupo">
+          <div className="flex flex-col justify-between gap-space-sm lg:flex-row lg:items-center">
+            <div className="flex w-fit shrink-0 items-center gap-1 rounded-xl bg-surface-container-low p-1" role="group" aria-label="Seções do grupo">
               {[
                 { id: "tasks", label: "Visão geral", icon: "dashboard" },
                 { id: "history", label: "Histórico", icon: "history" },
@@ -331,14 +331,14 @@ export default function GroupFlows({
                   key={item.id}
                   aria-pressed={tab === item.id}
                   onClick={() => setTab(item.id)}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-space-md py-1.5 font-label-md text-label-md transition-all ${tab === item.id ? "bg-surface-container-lowest text-on-surface shadow-sm" : "text-on-surface-variant hover:text-on-surface"}`}
+                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 font-label-md text-label-md transition-all ${tab === item.id ? "bg-surface-container-lowest text-on-surface shadow-sm" : "text-on-surface-variant hover:text-on-surface"}`}
                 >
                   <Icon name={item.icon} size={18} />
                   {item.label}
                 </button>
               ))}
             </div>
-            <div className="flex flex-wrap items-center gap-space-sm">
+            <div className="scroll-fade-x flex flex-nowrap items-center gap-2 py-0.5">
               <button type="button" className={toolbarButton} onClick={() => { setView("payments"); setSelected(""); }}>
                 <Icon name="receipt_long" size={18} className="text-primary" />
                 Pagamentos e comprovantes

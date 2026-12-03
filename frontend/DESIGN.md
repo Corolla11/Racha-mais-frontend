@@ -53,6 +53,12 @@ typography:
     fontWeight: 700
     lineHeight: "40px"
     letterSpacing: "-0.02em"
+  headline-lg-mobile:
+    fontFamily: "Plus Jakarta Sans, Segoe UI, sans-serif"
+    fontSize: "26px"
+    fontWeight: 700
+    lineHeight: "34px"
+    letterSpacing: "-0.015em"
   headline-md:
     fontFamily: "Plus Jakarta Sans, Segoe UI, sans-serif"
     fontSize: "24px"
@@ -191,17 +197,40 @@ O Racha+ adota uma linguagem visual quente, clara e direta, ancorada na tela de 
 
 ## Components
 
+- **Primitivas oficiais** ([ui.tsx](src/components/ui.tsx)): usar `Button`, `Input`, `Select`, `Textarea`, `Field`, `Card` e `PageHeading` nas interfaces. `OrangeButton` delega a `Button` por compatibilidade.
+- **Geometria de controles:** campos e botões padrão têm altura `44px` (`h-11` / `min-h-11`) e raio `8px` (`rounded-lg`); variações explícitas de botão: compacto `36px` (`h-9`, `size="sm"`) e grande `48px` (`h-12`, `size="lg"`). Textareas têm altura mínima `104px` (`min-h-[6.5rem]`) com `resize-y`. Cards usam raio `12px` (`rounded-xl`) e padding `24px` (`p-space-lg`, `20px` no mobile).
 - **`BrandMark` / `BrandLogo`** ([brand-logo.tsx](src/components/brand-logo.tsx)): exibe `/logo.webm` (`autoPlay loop muted playsInline`, `poster="/logo.png"`) dentro de caixa quadrada `rounded-lg`/`rounded-xl` com `overflow-hidden`.
 - **Ícones (`Icon`):** caixa fixa `1em × 1em` (`inline-flex items-center justify-center overflow-hidden shrink-0`) para impedir vazamento de ligaduras ou deslocamento de layout (CLS) caso a fonte de ícones atrase ou fique indisponível.
-- **Botões primários:** fundo `bg-primary-container` (`#c2410c`), texto `text-on-primary` (`#ffffff`), hover `bg-primary` (`#9b4500`), `min-h-11`, foco visível (`focus-visible:ring-2`).
-- **Navegação horizontal (abas e filtros):** `flex-wrap` no desktop e rolagem horizontal com indicador visual progressivo por máscara CSS (`.scroll-fade-x` com `@property --fade-start` / `--fade-end` e `scroll-padding-inline`) no mobile, preservando acessibilidade de rolagem.
+- **Botões primários:** fundo `bg-primary-container` (`#c2410c`), texto `text-on-primary` (`#ffffff`), hover `bg-primary` (`#9b4500`), `min-h-11`, foco visível (`focus-visible:ring-2 focus-visible:ring-primary-container`).
+- **Navegação horizontal e toolbars:** manter itens em linha única (`flex-nowrap whitespace-nowrap shrink-0`) com `.scroll-fade-x` (máscara CSS via `@property --fade-start` / `--fade-end` e `scroll-padding-inline`) quando houver overflow em telas estreitas, evitando que botões finais (como "Sair do grupo") quebrem para uma segunda linha.
+- **Overlays, modais e drawers** ([overlay.tsx](src/components/overlay.tsx)): backdrop `bg-inverse-surface/40 backdrop-blur-sm`, fechamento obrigatório por `Escape` e ação primária à direita no rodapé (empilhada por cima no mobile com `flex-col-reverse`).
 - **Sino de notificações (`AppShell`):** exibe indicador de não lidas apenas quando a contagem real da API for `> 0`.
+
+## Semantic Status & States
+
+- **Status financeiros e de grupo** (sempre ícone/ponto + rótulo textual, nunca apenas cor):
+  - **Ativo / Quitado / Em dia:** `bg-emerald-100 text-emerald-800` (ponto `bg-emerald-500`).
+  - **Pendente / Débito / Erro:** `bg-secondary-fixed text-on-secondary-fixed` ou `text-secondary` / `text-error`.
+  - **Atenção / Meta parcial / Média:** `bg-tertiary-fixed text-on-tertiary-fixed` ou `text-tertiary`.
+- **Carregamento (`loading`):** feedback com `role="status"` e indicador visual (`progress_activity` com `animate-spin`) ou skeleton preservando altura.
+- **Erro de API:** banner em `bg-error-container text-on-error-container` com `role="alert"` e botão explícito de recuperação ("Tentar novamente").
+- **Estado vazio (`empty state`):** ícone neutro em container `rounded-full bg-surface-container-low`, explicação curta e ação direta quando aplicável.
+- **Confirmação transitória (toast):** container flutuante em `bg-inverse-surface text-inverse-on-surface` com `role="status"`.
+
+## Motion, Formatting & Microcopy
+
+- **Tokens de tema:** fonte única em [index.css](src/index.css) (`@theme`). Não criar tamanhos de fonte isolados nem usar tokens legados `--ui-*`.
+- **Movimento reduzido:** respeitar `@media (prefers-reduced-motion: reduce)` em animações e transições.
+- **Linguagem orientada ao usuário:** preferir termos diretos do dia a dia (ex.: **"Meta"** em vez de jargão contábil como "Liquidação Geral", **"Ativos" / "Encerrados"** em vez de "Abertos / Fechados").
+- **Valores monetários:** sempre formatados em `pt-BR` (`R$ 0,00`) com `tabular-nums whitespace-nowrap`.
+- **Tema:** atualmente `color-scheme: light` exclusivo (`inverse-surface` reservado a banners/toasts escuros).
 
 ## Do's and Don'ts
 
 - **Faça:** use `text-primary` (`#9b4500`) para texto laranja sobre fundos claros e `bg-primary-container text-on-primary` (`#c2410c` / `#ffffff`) para botões e faixas de destaque.
 - **Faça:** mantenha `BrandMark` como único ponto de entrada da logo em todas as telas.
 - **Faça:** valide contraste mínimo `4.5:1` em textos e `3:1` em ícones/contornos, além de respeitar `@media (forced-colors: active)`.
+- **Faça:** reorganize colunas e permita quebra de texto em vez de reduzir fontes abaixo de `12px` no mobile.
 - **Não faça:** usar texto branco sobre laranja claro (`#ff8c42`, contraste `2.31:1`).
 - **Não faça:** deixar controles desabilitados permanentes (ex.: login social inativo) visíveis sem feature flag, nem avisos residuais de "Ambiente de demonstração" em produção.
 - **Não faça:** esconder scrollbars de áreas roláveis sem oferecer fallback de navegação ou indicador visual de continuidade.

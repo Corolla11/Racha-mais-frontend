@@ -649,13 +649,47 @@ export default function Grupo({ memberMode: initialMemberMode = false }: { membe
         )}
 
         {!closed && (
-          /* RESUMO FINANCEIRO */
-          <section className="grid grid-cols-1 md:grid-cols-3 gap-space-md">
+          /* RESUMO FINANCEIRO — META EM DESTAQUE */
+          <section className="grid grid-cols-1 md:grid-cols-2 gap-space-md">
+            <div className="md:col-span-2 bg-gradient-to-br from-primary-fixed/35 via-surface-container-lowest to-surface-container-lowest p-space-lg rounded-xl shadow-md ring-1 ring-primary-container/20 flex flex-col justify-between gap-space-md">
+              <div className="flex flex-wrap items-start justify-between gap-space-md">
+                <div className="flex flex-col gap-1">
+                  <div className="flex items-center gap-2">
+                    <span className="text-primary font-label-md text-label-md font-bold uppercase tracking-wider">Meta</span>
+                    <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-label-sm text-label-sm font-semibold ${liquidacao >= 100 ? "bg-emerald-100 text-emerald-800" : "bg-primary-fixed text-on-primary-fixed"}`}>
+                      <Icon name={liquidacao >= 100 ? "check_circle" : "flag"} size={14}/>
+                      {liquidacao >= 100 ? "Meta atingida" : "Em andamento"}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-baseline gap-2.5 mt-1">
+                    <span className="text-on-surface font-display-mobile text-display-mobile tabular-nums whitespace-nowrap">{liquidacao}%</span>
+                    <span className="text-on-surface-variant font-body-md text-body-md">
+                      {memberMode ? `${cotasQuitadas} de ${cotas.length} cotas quitadas` : "da meta do grupo quitada"}
+                    </span>
+                  </div>
+                </div>
+                <div className="w-12 h-12 rounded-xl bg-primary-container text-on-primary flex items-center justify-center shadow-sm shrink-0">
+                  <Icon name={liquidacao >= 100 ? "verified" : "flag"} size={24}/>
+                </div>
+              </div>
+              <div className="w-full">
+                <div className="w-full h-3.5 rounded-full bg-surface-container overflow-hidden flex" role="progressbar" aria-label="Meta do grupo" aria-valuenow={liquidacao} aria-valuemin={0} aria-valuemax={100}>
+                  <div className="h-full bg-primary-container rounded-full transition-all duration-500" style={{ width: `${liquidacao}%` }}/>
+                </div>
+                <div className="flex flex-wrap justify-between items-center gap-2 font-label-md text-label-md mt-2">
+                  <span className="text-on-surface-variant tabular-nums whitespace-nowrap">
+                    <strong className="text-on-surface">{money(totalQuitado)}</strong> quitados de <span className="text-on-surface">{money(totalDespesas)}</span>
+                  </span>
+                  <span className="font-bold text-primary tabular-nums whitespace-nowrap">Faltam {money(totalFaltante)}</span>
+                </div>
+              </div>
+            </div>
+
             <div className="bg-surface-container-lowest p-space-lg rounded-xl shadow-sm flex flex-col justify-between hover:shadow-md transition-shadow">
               <div className="flex items-start justify-between">
                 <div className="flex flex-col">
                   <span className="text-on-surface-variant font-label-md text-label-md">{memberMode ? "Total Acumulado" : "Total do Grupo"}</span>
-                  <span className="text-on-surface font-numeric-stat text-numeric-stat mt-1">{money(totalDespesas)}</span>
+                  <span className="text-on-surface font-numeric-stat text-numeric-stat tabular-nums whitespace-nowrap mt-1">{money(totalDespesas)}</span>
                 </div>
                 <div className="w-10 h-10 rounded-lg bg-surface-container-low flex items-center justify-center text-primary">
                   <Icon name={memberMode ? "receipt_long" : "payments"} size={22}/>
@@ -664,7 +698,7 @@ export default function Grupo({ memberMode: initialMemberMode = false }: { membe
               <div className="mt-space-md flex flex-wrap items-center justify-between gap-2 text-on-surface-variant font-body-sm text-body-sm pt-space-xs">
                 <span>{tarefasComDespesa} despesas {memberMode ? "registradas" : "catalogadas"}</span>
                 {participantesAtuais.length > 0 && (
-                  <span className="inline-flex items-center gap-0.5 text-tertiary font-label-sm text-label-sm font-semibold">
+                  <span className="inline-flex items-center gap-0.5 text-tertiary font-label-sm text-label-sm font-semibold tabular-nums whitespace-nowrap">
                     <Icon name="receipt_long" size={16}/>
                     Média {money(totalDespesas / participantesAtuais.length)}/p
                   </span>
@@ -676,47 +710,21 @@ export default function Grupo({ memberMode: initialMemberMode = false }: { membe
               <div className="flex items-start justify-between">
                 <div className="flex flex-col">
                   <span className="text-on-surface-variant font-label-md text-label-md">{memberMode ? "Sua Cota Prevista" : "Sua Cota Pessoal"}</span>
-                  <span className="text-on-surface font-numeric-stat text-numeric-stat mt-1">{money(suaCota)}</span>
+                  <span className="text-on-surface font-numeric-stat text-numeric-stat tabular-nums whitespace-nowrap mt-1">{money(suaCota)}</span>
                 </div>
                 <div className="w-10 h-10 rounded-lg bg-primary-fixed flex items-center justify-center text-on-primary-fixed">
                   <Icon name={memberMode ? "pie_chart" : "account_balance_wallet"} size={22}/>
                 </div>
               </div>
               <div className="mt-space-md flex flex-wrap items-center gap-space-sm pt-space-xs">
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-surface-container-highest text-on-surface-variant font-label-sm text-label-sm">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-surface-container-highest text-on-surface-variant font-label-sm text-label-sm tabular-nums whitespace-nowrap">
                   <span className="w-1.5 h-1.5 rounded-full bg-tertiary"/>
                   Quitado: {money(seuQuitado)}
                 </span>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-secondary-fixed text-on-secondary-fixed font-label-sm text-label-sm font-bold">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-secondary-fixed text-on-secondary-fixed font-label-sm text-label-sm font-bold tabular-nums whitespace-nowrap">
                   <span className="w-1.5 h-1.5 rounded-full bg-secondary"/>
                   Pendente: {money(suaParte)}
                 </span>
-              </div>
-            </div>
-
-            <div className="bg-surface-container-lowest p-space-lg rounded-xl shadow-sm flex flex-col justify-between hover:shadow-md transition-shadow">
-              <div className="flex items-start justify-between">
-                <div className="flex flex-col">
-                  <span className="text-on-surface-variant font-label-md text-label-md">{memberMode ? "Progresso de Liquidação" : "Liquidação Geral"}</span>
-                  <div className="flex flex-wrap items-baseline gap-2 mt-1">
-                    <span className="text-on-surface font-numeric-stat text-numeric-stat">{liquidacao}%</span>
-                    <span className="text-on-surface-variant font-body-sm text-body-sm">
-                      {memberMode ? `${cotasQuitadas} de ${cotas.length} cotas quitadas` : "do valor total quitado"}
-                    </span>
-                  </div>
-                </div>
-                <div className="w-10 h-10 rounded-lg bg-surface-container-high flex items-center justify-center text-primary-container">
-                  <Icon name="check_circle" size={22}/>
-                </div>
-              </div>
-              <div className="mt-space-md w-full pt-space-xs">
-                <div className="w-full h-2.5 rounded-full bg-surface-container overflow-hidden flex" role="progressbar" aria-label="Liquidação do grupo" aria-valuenow={liquidacao} aria-valuemin={0} aria-valuemax={100}>
-                  <div className="h-full bg-primary-container rounded-full transition-all duration-500" style={{ width: `${liquidacao}%` }}/>
-                </div>
-                <div className="flex flex-wrap justify-between items-center gap-1 text-on-surface-variant font-label-sm text-label-sm mt-1.5">
-                  <span>{money(totalQuitado)} transferidos</span>
-                  <span className="font-bold text-primary">Faltam {money(totalFaltante)}</span>
-                </div>
               </div>
             </div>
           </section>

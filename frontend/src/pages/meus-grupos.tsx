@@ -72,7 +72,7 @@ export default function MeusGrupos() {
   const buscaUrl = searchParams.get("busca") ?? "";
   const [buscaUrlAnterior, setBuscaUrlAnterior] = useState(buscaUrl);
   const [busca, setBusca] = useState(buscaUrl);
-  const [filtroStatus, setFiltroStatus] = useState<"todos" | "abertos" | "fechados">("todos");
+  const [filtroStatus, setFiltroStatus] = useState<"abertos" | "fechados">("abertos");
   const [modalAberto, setModalAberto] = useState(false);
   const [nomeNovo, setNomeNovo] = useState("");
   const [categoriaNova, setCategoriaNova] = useState("viagem");
@@ -224,19 +224,23 @@ export default function MeusGrupos() {
                 rotulo="Grupos Ativos"
                 icone="diversity_3"
                 corIcone="text-primary"
-                selo="Total"
+                selo="Ativos"
                 corSelo="bg-surface-container-high text-primary"
                 bolha="-bottom-6 -right-6 h-28 w-28 bg-surface-container-high/40"
                 className="sm:col-span-2 lg:col-span-3"
                 valor={
-                  <div className="flex items-baseline gap-2 font-numeric-stat text-numeric-stat tracking-tight text-on-surface">
-                    <span>{grupos.length}</span>
+                  <div className="flex items-baseline gap-2 font-numeric-stat text-numeric-stat tabular-nums tracking-tight text-on-surface">
+                    <span>{totalAbertos}</span>
                     <span className="font-headline-sm text-headline-sm font-normal text-on-surface-variant">
-                      {grupos.length === 1 ? "espaço colaborativo" : "espaços colaborativos"}
+                      {totalAbertos === 1 ? "espaço ativo" : "espaços ativos"}
                     </span>
                   </div>
                 }
-                legenda="Abra um grupo para ver membros e saldos"
+                legenda={
+                  totalFechados > 0
+                    ? `${totalFechados} ${totalFechados === 1 ? "grupo encerrado" : "grupos encerrados"} no histórico`
+                    : "Abra um grupo para ver membros e saldos"
+                }
               />
             </div>
 
@@ -253,9 +257,8 @@ export default function MeusGrupos() {
                 >
                   {(
                     [
-                      { id: "todos", label: `Todos (${grupos.length})` },
-                      { id: "abertos", label: `Abertos (${totalAbertos})` },
-                      { id: "fechados", label: `Fechados (${totalFechados})` },
+                      { id: "abertos", label: `Ativos (${totalAbertos})` },
+                      { id: "fechados", label: `Encerrados (${totalFechados})` },
                     ] as const
                   ).map((item) => {
                     const ativo = filtroStatus === item.id;
@@ -265,7 +268,7 @@ export default function MeusGrupos() {
                         type="button"
                         aria-pressed={ativo}
                         onClick={() => setFiltroStatus(item.id)}
-                        className={`cursor-pointer rounded-full px-3 py-1 font-label-sm text-label-sm font-semibold transition-colors ${
+                        className={`cursor-pointer rounded-full px-3.5 py-1.5 font-label-sm text-label-sm font-semibold transition-colors ${
                           ativo
                             ? "bg-primary-container text-on-primary shadow-sm"
                             : "text-on-surface-variant hover:text-on-surface"

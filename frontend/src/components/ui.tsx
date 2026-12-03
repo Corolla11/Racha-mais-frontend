@@ -9,7 +9,7 @@ interface ButtonProps extends ComponentProps<"button"> {
 }
 
 const buttonVariants: Record<NonNullable<ButtonProps["variant"]>, string> = {
-  primary: "bg-primary-container hover:bg-primary-container/90 text-on-primary shadow-[0_4px_14px_rgba(255,140,66,0.35)]",
+  primary: "bg-primary-container hover:bg-primary text-on-primary shadow-[0_4px_14px_rgba(255,140,66,0.35)]",
   secondary: "bg-surface-container-low hover:bg-surface-container-high text-on-surface",
   danger: "bg-secondary hover:bg-secondary/90 text-on-secondary shadow-sm",
   ghost: "bg-transparent hover:bg-surface-container-low text-on-surface-variant hover:text-on-surface",
